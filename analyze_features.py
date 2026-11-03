@@ -231,7 +231,7 @@ def save_figure(fig, filename):
 
 
 def prepare_categorical_data(feature):
-    """Подготовить категориальный признак и русские подписи."""
+    """Подготовить категориальный признак и подписи."""
     data = df[[feature, TARGET]].dropna().copy()
 
     if data.empty:
@@ -360,8 +360,7 @@ for feature in CONTINUOUS_FEATURES:
     )
 
     # Линия среднего PHQ-9 в квантильных группах.
-    # Это вспомогательная линия для визуального сравнения,
-    # а не результат проверки статистической значимости.
+    # Это вспомогательная линия для визуального сравнения
     try:
         grouped = data.copy()
         grouped["интервал"] = pd.qcut(
@@ -422,9 +421,6 @@ for feature in CATEGORICAL_FEATURES:
 
     fig, ax = plt.subplots(figsize=(11, 6))
 
-    # Swarmplot может быть медленным на очень больших группах.
-    # При необходимости ограничиваем только отображение точек:
-    # таблица средних значений при этом использует все данные.
     plot_data = data
 
     max_points = 2500
