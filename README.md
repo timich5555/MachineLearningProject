@@ -1,5 +1,19 @@
-# MachineLearningProject v0.1 - Predicting ones depression level via questiones
+# Веб-приложение для задач линейной регрессии (NHANES: PHQ-9 и INDFMPIR)
 
-## All features are descrived in _features_dictionary.csv_
-## Dataset is _model_dataset.csv_
-Note that this version is still pretty raw and have a lot of junk files. They will be deleted asap.
+## Что реализовано
+1. **База данных SQLite (`database/ml_project.db` и `database/schema.sql`)** — все 16 таблиц из информационной модели.
+2. **Регистрация и авторизация пользователей** (`/register`, `/login`, `/logout`) с хэшированием паролей (`PBKDF2-HMAC-SHA256`).
+3. **Два интерактивных теста линейной регрессии**:
+   - `/GT/test` — Предсказание суммарного балла депрессии `PHQ9_total` (17 вопросов, шкала 0–27).
+   - `/VN/test` — Предсказание относительного показателя дохода семьи `INDFMPIR` (17 вопросов, шкала 0–5).
+4. **История прогнозов** (`/history`) — для обычных пользователей с просмотром всех ответов.
+5. **Админ-панель** (`/admin`) — для администраторов (заменяет вкладку «История прогнозов»):
+   - Все админы видят список зарегистрированных аккаунтов и могут открыть профиль любого пользователя, чтобы посмотреть результаты его тестов и ответы.
+   - Главный администратор (`admin`) дополнительно может назначать пользователей администраторами и снимать их с должности.
+
+## Быстрый запуск
+```bash
+pip install -r requirements.txt
+python app.py
+```
+Откройте в браузере: `http://127.0.0.1:5000`

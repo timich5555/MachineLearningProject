@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}История прогнозов{% endblock %}
+{% block content %}
+<div class="card">
+    <h1>История прогнозов</h1>
+    <p style="color:#cbd5e1;">Ваши сохранённые результаты прохождения тестов.</p>
+
+    {% if records %}
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Дата (UTC)</th>
+                        <th>Задача</th>
+                        <th>Предсказание</th>
+                        <th>Время, мс</th>
+                        <th>Ответы</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in records %}
+                    <tr>
+                        <td>{{ r.id }}</td>
+                        <td>{{ r.created_at }}</td>
+                        <td>{{ r.task_name }} <span class="code-tag">{{ r.target }}</span></td>
+                        <td><strong style="color:#38bdf8;">{{ "%.2f"|format(r.prediction) }}</strong></td>
+                        <td>{{ "%.2f"|format(r.elapsed_ms) }}</td>
+                        <td>
+                            <details class="answers-details">
+                                <summary>Показать ({{ r.readable_inputs|length }})</summary>
+                                <ul class="answers-list">
+                                    {% for item in r.readable_inputs %}
+                                        <li><strong>{{ item.label }}:</strong> {{ item.value }}</li>
+                                    {% endfor %}
+                                </ul>
+                            </details>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p style="color:#94a3b8;">История прогнозов пока пуста. Пройдите один из тестов:</p>
+        <div style="display:flex; gap:12px; margin-top:16px; flex-wrap:wrap;">
+            <a class="btn btn-indigo" href="{{ url_for('project_test', project_code='GT') }}">Тест PHQ-9</a>
+            <a class="btn btn-cyan" href="{{ url_for('project_test', project_code='VN') }}">Тест INDFMPIR</a>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

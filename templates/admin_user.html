@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Пользователь {{ target_user.login }} — Админ-панель{% endblock %}
+{% block content %}
+<div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
+        <div>
+            <h1 style="margin:0 0 8px;">Аккаунт: {{ target_user.login }}</h1>
+            <p style="margin:0; color:#94a3b8;">
+                Эл. почта: <strong style="color:#e2e8f0;">{{ target_user.email }}</strong> ·
+                Регистрация: {{ target_user.registered_at }} ·
+                {% if target_user.is_superadmin %}
+                    <span class="role-badge role-superadmin">Главный админ</span>
+                {% elif target_user.role_code == 'admin' %}
+                    <span class="role-badge role-admin">Администратор</span>
+                {% else %}
+                    <span class="role-badge role-user">{{ target_user.role_name }}</span>
+                {% endif %}
+            </p>
+        </div>
+        <div class="action-buttons">
+            {% if current_user.is_superadmin and not target_user.is_superadmin %}
+                {% if target_user.role_code == 'admin' %}
+                    <form method="post" action="{{ url_for('admin_change_role', user_id=target_user.id) }}" style="display:inline;">
+                        <input type="hidden" name="role" value="user">
+                        <input type="hidden" name="next" value="{{ url_for('admin_user_detail', user_id=target_user.id) }}">
+                        <button class="btn btn-danger btn-sm" type="submit">Снять админа</button>
+                    </form>
+                {% else %}
+                    <form method="post" action="{{ url_for('admin_change_role', user_id=target_user.id) }}" style="display:inline;">
+                        <input type="hidden" name="role" value="admin">
+                        <input type="hidden" name="next" value="{{ url_for('admin_user_detail', user_id=target_user.id) }}">
+                        <button class="btn btn-success btn-sm" type="submit">Сделать админом</button>
+                    </form>
+                {% endif %}
+            {% endif %}
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('admin_panel') }}">← К списку пользователей</a>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Пройденные тесты пользователя ({{ records|length }})</h2>
+
+    {% if records %}
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Дата (UTC)</th>
+                        <th>Задача</th>
+                        <th>Модель</th>
+                        <th>Предсказание</th>
+                        <th>Время, мс</th>
+                        <th>Ответы на тест</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in records %}
+                    <tr>
+                        <td>{{ r.id }}</td>
+                        <td>{{ r.created_at }}</td>
+                        <td>{{ r.task_name }} <span class="code-tag">{{ r.target }}</span></td>
+                        <td>{{ r.iteration }}</td>
+                        <td><strong style="color:#38bdf8;">{{ "%.2f"|format(r.prediction) }}</strong></td>
+                        <td>{{ "%.2f"|format(r.elapsed_ms) }}</td>
+                        <td>
+                            <details class="answers-details">
+                                <summary>Показать ({{ r.readable_inputs|length }})</summary>
+                                <ul class="answers-list">
+                                    {% for item in r.readable_inputs %}
+                                        <li><strong>{{ item.label }}:</strong> {{ item.value }}</li>
+                                    {% endfor %}
+                                </ul>
+                            </details>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p style="color:#94a3b8;">Этот пользователь ещё не проходил тесты.</p>
+    {% endif %}
+</div>
+{% endblock %}

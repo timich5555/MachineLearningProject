@@ -1,73 +1,130 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} — {{ section_title }}{% endblock %}
 {% block content %}
-<h1>{{ title }}</h1>
-<p>{{ subtitle }}</p>
-<p>Целевой признак: <strong>{{ target_name }}</strong></p>
-<nav>
-    {% for key, label in sections.items() %}
-        {% if not loop.first %} | {% endif %}
-        {% if key == section %}<strong>{{ label }}</strong>{% else %}<a href="{{ url_for('project_section', project_code=project_code, section=key) }}">{{ label }}</a>{% endif %}
-    {% endfor %}
-</nav>
-<p><a href="{{ url_for('home') }}">На главную</a></p>
+<div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:14px;">
+        <div>
+            <h1 style="margin-bottom:6px;">{{ title }}</h1>
+            <p style="margin:0 0 6px; color:#cbd5e1;">{{ subtitle }}</p>
+            <p style="margin:0; font-size:0.93rem; color:#94a3b8;">Целевой признак: <strong style="color:#bae6fd;">{{ target_name }}</strong></p>
+        </div>
+        <a class="btn btn-primary" href="{{ url_for('project_test', project_code=project_code) }}">Перейти к тесту</a>
+    </div>
 
-{% if section == "iad" %}
-    <h2>Интеллектуальный анализ данных</h2>
-    <p>Количество наблюдений с известным целевым признаком: {{ metrics.rows }}.</p>
-    <p>Количество используемых факторов: {{ metrics.features }}.</p>
-    <p>Среднее значение целевого признака: {{ "%.3f"|format(target_mean) }}.</p>
-    <p>Медиана целевого признака: {{ "%.3f"|format(target_median) }}.</p>
-    <img src="data:image/png;base64,{{ chart }}" alt="Гистограмма целевого признака" width="800">
-{% elif section == "factors" %}
-    <h2>Факторы и гипотезы</h2>
-    <p>В качестве факторов используются признаки датасета, кроме идентификатора SEQN и второго целевого показателя.</p>
-    <table border="1" cellpadding="6">
-        <thead><tr><th>Признак</th><th>Название</th><th>Тип</th></tr></thead>
-        <tbody>{% for feature in features %}<tr><td>{{ feature.column }}</td><td>{{ feature.name }}</td><td>{{ feature.kind }}</td></tr>{% endfor %}</tbody>
-    </table>
-    {% if target == "PHQ9_total" %}
-        <h3>Гипотезы</h3>
+    <nav class="subnav">
+        {% for key, label in sections.items() %}
+            {% if key == section %}
+                <strong>{{ label }}</strong>
+            {% else %}
+                <a href="{{ url_for('project_section', project_code=project_code, section=key) }}">{{ label }}</a>
+            {% endif %}
+        {% endfor %}
+    </nav>
+
+    {% if section == "iad" %}
+        <h2>Интеллектуальный анализ данных</h2>
+        <div class="metrics-row">
+            <div class="metric-box"><div class="metric-label">Наблюдений</div><div class="metric-value">{{ metrics.rows }}</div></div>
+            <div class="metric-box"><div class="metric-label">Факторов</div><div class="metric-value">{{ metrics.features }}</div></div>
+            <div class="metric-box"><div class="metric-label">Среднее</div><div class="metric-value">{{ "%.3f"|format(target_mean) }}</div></div>
+            <div class="metric-box"><div class="metric-label">Медиана</div><div class="metric-value">{{ "%.3f"|format(target_median) }}</div></div>
+        </div>
+        {% if chart %}
+            <img src="data:image/png;base64,{{ chart }}" alt="Гистограмма целевого признака" style="max-width:100%; height:auto; border-radius:12px; border:1px solid rgba(125,179,255,0.2); margin-top:10px;">
+        {% endif %}
+
+    {% elif section == "factors" %}
+        <h2>Факторы и гипотезы</h2>
+        <p style="color:#cbd5e1;">В модели используется {{ features|length }} факторов из подготовленного датасета NHANES 2021–2023.</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Код</th><th>Признак</th><th>Тип</th><th>Описание</th></tr>
+                </thead>
+                <tbody>
+                    {% for feature in features %}
+                    <tr>
+                        <td><code>{{ feature.column }}</code></td>
+                        <td>{{ feature.name }}</td>
+                        <td>{{ feature.kind }}</td>
+                        <td>{{ feature.description }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if target == "PHQ9_total" %}
+            <h3>Гипотезы</h3>
+            <ul>
+                <li>Продолжительность сна связана с суммарным баллом PHQ-9 (недосып и избыточный сон ассоциированы с более высоким баллом).</li>
+                <li>Более низкий достаток (INDFMPIR), отсутствие сбережений (INQ300) и низкая продовольственная безопасность (FSDAD) связаны с более выраженными симптомами депрессии.</li>
+                <li>Курение, частое употребление алкоголя и низкая физическая активность ассоциированы с более высоким баллом PHQ-9.</li>
+            </ul>
+        {% else %}
+            <h3>Гипотезы</h3>
+            <ul>
+                <li>Более высокий уровень образования (DMDEDUC2) связан с более высоким INDFMPIR.</li>
+                <li>Низкая продовольственная безопасность (FSDAD) и отсутствие сбережений (INQ300) связаны с низким INDFMPIR.</li>
+                <li>Одинокие и разведённые участники имеют более низкий уровень достатка, чем состоящие в браке.</li>
+                <li>Более высокий уровень депрессии (PHQ9_total) ассоциирован с более низким достатком (ассоциация, не причинность).</li>
+                <li>Образ жизни объясняет достаток слабее по сравнению с социально-демографическими признаками.</li>
+            </ul>
+        {% endif %}
+
+    {% elif section == "model" %}
+        <h2>Модель линейной регрессии</h2>
+        <p>Используется множественная линейная регрессия (<code>sklearn.linear_model.LinearRegression</code>) в составе единого <code>Pipeline</code>. Разбиение выборки: 80% обучение / 20% тест (<code>random_state=42</code>).</p>
         <ul>
-            <li>Продолжительность сна может быть связана с суммарным баллом PHQ-9.</li>
-            <li>Социально-экономические условия могут быть связаны с уровнем депрессивной симптоматики.</li>
-            <li>Курение, употребление алкоголя и физическая активность могут быть связаны с PHQ-9.</li>
+            <li>Количественные признаки: заполнение пропусков медианой (<code>SimpleImputer(strategy='median')</code>) + стандартизация (<code>StandardScaler</code>).</li>
+            <li>Категориальные признаки: заполнение пропусков модой (<code>SimpleImputer(strategy='most_frequent')</code>) + кодирование <code>OneHotEncoder</code>.</li>
         </ul>
-    {% else %}
-        <h3>Гипотезы</h3>
-        <ul>
-            <li>Возраст и образование могут быть связаны с относительным доходом семьи.</li>
-            <li>Размер домохозяйства и продовольственная обеспеченность могут быть связаны с INDFMPIR.</li>
-            <li>Показатели образа жизни могут демонстрировать связь с относительным доходом семьи.</li>
-        </ul>
+
+        {% if top_weights %}
+            <h3>Наиболее значимые веса модели</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Признак / категория</th><th>Коэффициент веса</th><th>Важность (|вес|)</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for w in top_weights %}
+                        <tr>
+                            <td>{{ w.label }} <span class="code-tag">{{ w.code }}</span></td>
+                            <td>{{ "%+.4f"|format(w.weight) }}</td>
+                            <td>{{ "%.4f"|format(w.importance) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+
+    {% elif section == "evaluation" %}
+        <h2>Оценка качества модели</h2>
+        <h3>Тестовая выборка ({{ metrics.test_size }} наблюдений)</h3>
+        <div class="metrics-row">
+            <div class="metric-box"><div class="metric-label">MAE</div><div class="metric-value">{{ "%.4f"|format(metrics.test.MAE) }}</div></div>
+            <div class="metric-box"><div class="metric-label">MSE</div><div class="metric-value">{{ "%.4f"|format(metrics.test.MSE) }}</div></div>
+            <div class="metric-box"><div class="metric-label">RMSE</div><div class="metric-value">{{ "%.4f"|format(metrics.test.RMSE) }}</div></div>
+            <div class="metric-box"><div class="metric-label">R²</div><div class="metric-value">{{ "%.4f"|format(metrics.test.R2) }}</div></div>
+        </div>
+        <h3>Обучающая выборка ({{ metrics.train_size }} наблюдений)</h3>
+        <div class="metrics-row">
+            <div class="metric-box"><div class="metric-label">MAE</div><div class="metric-value">{{ "%.4f"|format(metrics.train.MAE) }}</div></div>
+            <div class="metric-box"><div class="metric-label">MSE</div><div class="metric-value">{{ "%.4f"|format(metrics.train.MSE) }}</div></div>
+            <div class="metric-box"><div class="metric-label">RMSE</div><div class="metric-value">{{ "%.4f"|format(metrics.train.RMSE) }}</div></div>
+            <div class="metric-box"><div class="metric-label">R²</div><div class="metric-value">{{ "%.4f"|format(metrics.train.R2) }}</div></div>
+        </div>
+
+    {% elif section == "interpretation" %}
+        <h2>Интерпретация результатов</h2>
+        {% if target == "PHQ9_total" %}
+            <p>Модель предсказывает суммарный балл PHQ-9 на основе социально-демографических характеристик и факторов образа жизни. PHQ-9 является скрининговым инструментом и не заменяет клиническую диагностику.</p>
+        {% else %}
+            <p>INDFMPIR — относительный показатель дохода семьи по отношению к федеральной черте бедности (1.0 ≈ уровень бедности). Из-за ограничения шкалы сверху на значении 5.0 линейная модель систематически занижает предсказания для наиболее обеспеченных семей.</p>
+        {% endif %}
+        <p>MAE и RMSE отражают среднюю ошибку прогноза в единицах целевой переменной, а R² показывает долю дисперсии, объяснённую моделью. Выявленные зависимости носят корреляционный, а не причинно-следственный характер.</p>
     {% endif %}
-    <p>Гипотезы являются предположениями для проверки, а не утверждениями о причинности.</p>
-{% elif section == "model" %}
-    <h2>Модель</h2>
-    <p>Используется множественная линейная регрессия.</p>
-    <p>Данные разделяются на обучающую и тестовую выборки в пропорции 80/20.</p>
-    <ul>
-        <li>Пропуски количественных признаков заполняются медианой.</li>
-        <li>Пропуски категориальных признаков заполняются наиболее частым значением.</li>
-        <li>Количественные признаки стандартизируются.</li>
-        <li>Категориальные признаки кодируются методом One-Hot Encoding.</li>
-    </ul>
-    <p>Предобработка и модель объединены в единый Pipeline.</p>
-{% elif section == "evaluation" %}
-    <h2>Оценка</h2>
-    <p>MAE — {{ "%.3f"|format(metrics.mae) }}</p>
-    <p>RMSE — {{ "%.3f"|format(metrics.rmse) }}</p>
-    <p>R² — {{ "%.3f"|format(metrics.r2) }}</p>
-    <p>Размер обучающей выборки: {{ metrics.train_size }}.</p>
-    <p>Размер тестовой выборки: {{ metrics.test_size }}.</p>
-{% elif section == "interpretation" %}
-    <h2>Интерпретация</h2>
-    {% if target == "PHQ9_total" %}
-        <p>Модель предсказывает суммарный балл PHQ-9 на основе социально-демографических характеристик и факторов образа жизни. PHQ-9 является скрининговым инструментом и не заменяет клиническую диагностику.</p>
-    {% else %}
-        <p>INDFMPIR — относительный показатель дохода семьи по отношению к уровню бедности. Это не абсолютный доход в долларах. Значение около 1 соответствует примерно уровню федеральной черты бедности.</p>
-    {% endif %}
-    <p>MAE и RMSE показывают среднюю величину ошибки прогноза, а R² характеризует долю вариации целевого признака, объяснённую моделью на тестовой выборке.</p>
-    <p>Связь между признаками не означает наличие причинно-следственной зависимости.</p>
-{% endif %}
+</div>
 {% endblock %}

@@ -1,195 +1,50 @@
-from pathlib import Path
-import io
-import base64
+"""Веб-приложение Flask для задач линейной регрессии NHANES (PHQ-9 и INDFMPIR)."""
 
-import pandas as pd
+import base64
+import io
+import os
+import secrets
+from functools import wraps
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from flask import (
+    Flask,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
-from flask import Flask, render_template, redirect, url_for, abort
-from sklearn.compose import ColumnTransformer
-from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import train_test_split
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-
-BASE_DIR = Path(__file__).resolve().parent
-DATA_FILE = BASE_DIR / "output" / "model_dataset.csv"
+from db import (
+    DB_PATH,
+    FEATURE_META,
+    authenticate_user,
+    create_user,
+    format_inputs_readable,
+    get_all_users_with_stats,
+    get_connection,
+    get_inference_history,
+    get_user_by_id,
+    log_inference,
+    seed_reference_data,
+    set_user_role,
+)
+from ml_service import (
+    CATEGORICAL_COLUMNS,
+    PROJECTS,
+    build_and_save_model,
+    get_project_bundle,
+    get_test_questions,
+    predict_from_form,
+)
 
 app = Flask(__name__)
-
-# Целевые признаки двух реализаций
-PROJECTS = {
-    "GT": {
-        "target": "PHQ9_total",
-        "target_name": "PHQ9_total — суммарный балл PHQ-9",
-        "title": "Реализация Гареева",
-        "subtitle": "Предсказание суммарного балла PHQ-9",
-        "excluded_target": "INDFMPIR",
-    },
-    "VN": {
-        "target": "INDFMPIR",
-        "target_name": "INDFMPIR — отношение дохода семьи к уровню бедности",
-        "title": "Реализация Валитова",
-        "subtitle": "Предсказание относительного показателя дохода семьи",
-        "excluded_target": "PHQ9_total",
-    },
-}
-
-FEATURE_NAMES = {
-    "RIDAGEYR": "Возраст участника",
-    "RIAGENDR": "Пол участника",
-    "DMDEDUC2": "Уровень образования",
-    "DMDMARTZ": "Семейное положение",
-    "INDFMPIR": "Отношение дохода семьи к уровню бедности",
-    "DMDHHSIZ": "Размер домохозяйства",
-    "average_sleep_hours": "Средняя продолжительность сна",
-    "SMQ020": "Курение: не менее 100 сигарет за жизнь",
-    "SMQ040": "Текущая частота курения",
-    "ALQ121": "Частота употребления алкоголя",
-    "ALQ130": "Количество порций алкоголя за день употребления",
-    "ALQ142": "Частота эпизодов интенсивного употребления алкоголя",
-    "moderate_activity_min_week": "Умеренная физическая активность в неделю",
-    "vigorous_activity_min_week": "Интенсивная физическая активность в неделю",
-    "sedentary_minutes": "Время сидения в день",
-    "FSDAD": "Продовольственная обеспеченность взрослых",
-    "INQ300": "Наличие сбережений свыше 5000 долларов",
-    "moderate_activity_category": "Категория умеренной физической активности",
-    "vigorous_activity_category": "Категория интенсивной физической активности",
-}
-
-# Несмотря на числовое представление, эти признаки являются категориями.
-CATEGORICAL_COLUMNS = [
-    "RIAGENDR", "DMDEDUC2", "DMDMARTZ", "DMDHHSIZ",
-    "SMQ020", "SMQ040", "FSDAD", "INQ300",
-    "moderate_activity_category", "vigorous_activity_category",
-]
-
-
-def train_project_model(project_code):
-    config = PROJECTS[project_code]
-    df = pd.read_csv(DATA_FILE)
-
-    target = config["target"]
-    excluded = {target, config["excluded_target"], "SEQN"}
-
-    feature_columns = [column for column in df.columns if column not in excluded]
-    data = df[feature_columns + [target]].copy()
-    data[target] = pd.to_numeric(data[target], errors="coerce")
-    data = data.dropna(subset=[target])
-
-    categorical = [
-        column for column in feature_columns
-        if column in CATEGORICAL_COLUMNS
-        or not pd.api.types.is_numeric_dtype(data[column])
-    ]
-    numeric = [column for column in feature_columns if column not in categorical]
-
-    for column in numeric:
-        data[column] = pd.to_numeric(data[column], errors="coerce")
-
-    transformers = []
-
-    if numeric:
-        numeric_pipeline = Pipeline([
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
-        ])
-        transformers.append(("numeric", numeric_pipeline, numeric))
-
-    if categorical:
-        categorical_pipeline = Pipeline([
-            ("imputer", SimpleImputer(strategy="most_frequent")),
-            ("encoder", OneHotEncoder(handle_unknown="ignore")),
-        ])
-        transformers.append(("categorical", categorical_pipeline, categorical))
-
-    preprocessing = ColumnTransformer(transformers)
-
-    model = Pipeline([
-        ("preprocessing", preprocessing),
-        ("regression", LinearRegression()),
-    ])
-
-    X = data[feature_columns]
-    y = data[target]
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42
-    )
-
-    model.fit(X_train, y_train)
-    predictions = model.predict(X_test)
-
-    metrics = {
-        "mae": mean_absolute_error(y_test, predictions),
-        "rmse": mean_squared_error(y_test, predictions) ** 0.5,
-        "r2": r2_score(y_test, predictions),
-        "train_size": len(X_train),
-        "test_size": len(X_test),
-        "rows": len(data),
-        "features": len(feature_columns),
-    }
-
-    return config, data, feature_columns, metrics
-
-
-def create_histogram(series, title):
-    fig, ax = plt.subplots(figsize=(8, 4))
-    ax.hist(series.dropna(), bins=25, edgecolor="white")
-    ax.set_title(title)
-    ax.set_xlabel("Значение целевого признака")
-    ax.set_ylabel("Количество наблюдений")
-    fig.tight_layout()
-
-    image_buffer = io.BytesIO()
-    fig.savefig(image_buffer, format="png", dpi=140)
-    plt.close(fig)
-
-    return base64.b64encode(image_buffer.getvalue()).decode("ascii")
-
-
-def project_page(project_code):
-    config, data, feature_columns, metrics = train_project_model(project_code)
-    target = config["target"]
-
-    features = [
-        {
-            "column": column,
-            "name": FEATURE_NAMES.get(column, column),
-            "kind": (
-                "Категориальный"
-                if column in CATEGORICAL_COLUMNS
-                or not pd.api.types.is_numeric_dtype(data[column])
-                else "Количественный"
-            ),
-        }
-        for column in feature_columns
-    ]
-
-    chart = create_histogram(
-        data[target],
-        f"Распределение целевого признака: {target}",
-    )
-
-    return render_template(
-        f"{project_code}/index.html",
-        **config,
-        metrics=metrics,
-        features=features,
-        chart=chart,
-        target_mean=data[target].mean(),
-        target_median=data[target].median(),
-    )
-
-
-@app.route("/")
-def home():
-    return render_template("index.html")
-
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
 
 SECTIONS = {
     "iad": "Интеллектуальный анализ данных",
@@ -199,6 +54,248 @@ SECTIONS = {
     "interpretation": "Интерпретация",
 }
 
+_INITIALIZED = False
+
+
+def ensure_initialized():
+    """Инициализирует БД и обучает модели при первом запуске, если БД отсутствует."""
+    global _INITIALIZED
+    if _INITIALIZED:
+        return
+    if not DB_PATH.exists():
+        seed_reference_data(load_observations=True)
+        for code in PROJECTS:
+            build_and_save_model(code)
+    _INITIALIZED = True
+
+
+@app.before_request
+def _before_request():
+    ensure_initialized()
+
+
+def _get_current_user():
+    uid = session.get("user_id")
+    if uid is None:
+        return None
+    user = get_user_by_id(uid)
+    if user is None or not user.get("active"):
+        session.clear()
+        return None
+    return user
+
+
+@app.context_processor
+def inject_current_user():
+    return {"current_user": _get_current_user()}
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if _get_current_user() is None:
+            flash("Для доступа к этому разделу необходимо войти в систему.", "warning")
+            return redirect(url_for("login", next=request.path))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        user = _get_current_user()
+        if user is None:
+            flash("Для доступа к админ-панели необходимо войти в систему.", "warning")
+            return redirect(url_for("login", next=request.path))
+        if user["role_code"] != "admin":
+            flash("Доступ разрешён только администраторам.", "error")
+            return redirect(url_for("home"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def create_histogram(series, title):
+    fig, ax = plt.subplots(figsize=(8.4, 4.2))
+    fig.patch.set_facecolor("#0f1c38")
+    ax.set_facecolor("#0b152c")
+    ax.hist(series.dropna(), bins=25, color="#38bdf8", edgecolor="#0f1c38", alpha=0.88)
+    ax.set_title(title, color="#f1f5f9", fontsize=12, fontweight="bold", pad=12)
+    ax.set_xlabel("Значение целевого признака", color="#cbd5e1", fontsize=10)
+    ax.set_ylabel("Количество наблюдений", color="#cbd5e1", fontsize=10)
+    ax.tick_params(colors="#94a3b8")
+    for spine in ax.spines.values():
+        spine.set_color("#1e3a5f")
+    ax.grid(axis="y", linestyle="--", color="#1e3a5f", alpha=0.6)
+    fig.tight_layout()
+
+    image_buffer = io.BytesIO()
+    fig.savefig(image_buffer, format="png", dpi=140, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return base64.b64encode(image_buffer.getvalue()).decode("ascii")
+
+
+def get_top_weights(model_id: int, limit: int = 12):
+    with get_connection() as conn:
+        rows = conn.execute(
+            'SELECT p."код_признака", z."расшифровка", w."коэффициент_веса", w."важность_признака" '
+            'FROM "ВЕСА_И_ВАЖНОСТЬ_ПРИЗНАКОВ" w '
+            'JOIN "ПРИЗНАК" p ON p."id_признака" = w."id_признака" '
+            'LEFT JOIN "ЗНАЧЕНИЕ_КАТЕГОРИИ" z ON z."id_значения_справочника" = w."id_значения_справочника" '
+            'WHERE w."id_модели" = ? '
+            'ORDER BY w."важность_признака" DESC '
+            'LIMIT ?',
+            (model_id, limit),
+        ).fetchall()
+    result = []
+    for r in rows:
+        code = r["код_признака"]
+        base_name = FEATURE_META.get(code, {}).get("name", code)
+        label = f"{base_name} ({r['расшифровка']})" if r["расшифровка"] else base_name
+        result.append({
+            "code": code,
+            "label": label,
+            "weight": r["коэффициент_веса"],
+            "importance": r["важность_признака"],
+        })
+    return result
+
+
+# ============================================================================
+# Маршруты авторизации и регистрации
+# ============================================================================
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if _get_current_user() is not None:
+        return redirect(url_for("home"))
+
+    form_values = {"login": "", "email": ""}
+    if request.method == "POST":
+        login_val = request.form.get("login", "").strip()
+        email_val = request.form.get("email", "").strip()
+        password = request.form.get("password", "")
+        password_confirm = request.form.get("password_confirm", "")
+        form_values = {"login": login_val, "email": email_val}
+
+        if password != password_confirm:
+            flash("Пароли не совпадают.", "error")
+            return render_template("register.html", form=form_values)
+
+        ok, msg, user_id = create_user(login_val, email_val, password, role_code="user")
+        if not ok:
+            flash(msg, "error")
+            return render_template("register.html", form=form_values)
+
+        session["user_id"] = user_id
+        flash("Регистрация успешно завершена! Добро пожаловать.", "success")
+        return redirect(url_for("home"))
+
+    return render_template("register.html", form=form_values)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if _get_current_user() is not None:
+        return redirect(url_for("home"))
+
+    next_url = request.args.get("next") or request.form.get("next") or ""
+    login_val = ""
+
+    if request.method == "POST":
+        login_val = request.form.get("login", "").strip()
+        password = request.form.get("password", "")
+        user = authenticate_user(login_val, password)
+        if not user:
+            flash("Неверный логин/email или пароль.", "error")
+            return render_template("login.html", login_val=login_val, next_url=next_url)
+
+        session["user_id"] = user["id"]
+        flash(f"Вы вошли как {user['login']}.", "success")
+        if next_url and next_url.startswith("/"):
+            return redirect(next_url)
+        return redirect(url_for("home"))
+
+    return render_template("login.html", login_val=login_val, next_url=next_url)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    flash("Вы вышли из аккаунта.", "info")
+    return redirect(url_for("home"))
+
+
+# ============================================================================
+# Главная страница и личная история прогнозов (доступна всем, включая админов)
+# ============================================================================
+
+@app.route("/")
+def home():
+    return render_template("index.html")
+
+
+@app.route("/history")
+@login_required
+def history():
+    user = _get_current_user()
+    records = get_inference_history(user["id"], is_admin=False, limit=100)
+    for rec in records:
+        rec["readable_inputs"] = format_inputs_readable(rec["inputs"])
+    return render_template("history.html", records=records)
+
+
+# ============================================================================
+# Админ-панель
+# ============================================================================
+
+@app.route("/admin")
+@admin_required
+def admin_panel():
+    users = get_all_users_with_stats()
+    return render_template("admin.html", users=users)
+
+
+@app.route("/admin/user/<int:user_id>")
+@admin_required
+def admin_user_detail(user_id):
+    target_user = get_user_by_id(user_id)
+    if target_user is None:
+        abort(404)
+
+    records = get_inference_history(user_id, is_admin=False, limit=200)
+    for rec in records:
+        rec["readable_inputs"] = format_inputs_readable(rec["inputs"])
+
+    return render_template(
+        "admin_user.html",
+        target_user=target_user,
+        records=records,
+    )
+
+
+@app.route("/admin/user/<int:user_id>/role", methods=["POST"])
+@admin_required
+def admin_change_role(user_id):
+    current = _get_current_user()
+    if not current.get("is_superadmin"):
+        flash("Только главный администратор может назначать и снимать администраторов.", "error")
+        return redirect(url_for("admin_panel"))
+
+    new_role = request.form.get("role", "").strip()
+    ok, msg = set_user_role(user_id, new_role)
+    flash(msg, "success" if ok else "error")
+
+    next_url = request.form.get("next", "")
+    if next_url and next_url.startswith("/"):
+        return redirect(next_url)
+    return redirect(url_for("admin_panel"))
+
+
+# ============================================================================
+# Разделы проектов и интерактивные тесты линейной регрессии
+# ============================================================================
 
 @app.route("/<project_code>")
 def project_home(project_code):
@@ -207,31 +304,88 @@ def project_home(project_code):
     return redirect(url_for("project_section", project_code=project_code, section="iad"))
 
 
+@app.route("/<project_code>/test", methods=["GET", "POST"])
+@login_required
+def project_test(project_code):
+    if project_code not in PROJECTS:
+        abort(404)
+
+    bundle = get_project_bundle(project_code)
+    config = bundle["config"]
+    questions = get_test_questions(project_code)
+
+    form_values = {q["column"]: str(q["default"]) for q in questions}
+    prediction_result = None
+    auto_start = False
+
+    if request.method == "POST":
+        form_values = {q["column"]: request.form.get(q["column"], "") for q in questions}
+        result, errors = predict_from_form(project_code, form_values)
+        if errors:
+            auto_start = True
+            for err in errors:
+                flash(err, "error")
+        else:
+            log_id = log_inference(
+                user_id=session["user_id"],
+                model_id=result["model_id"],
+                input_data=result["cleaned_inputs"],
+                prediction=result["prediction"],
+                elapsed_ms=result["elapsed_ms"],
+            )
+            result["log_id"] = log_id
+            prediction_result = result
+            flash("Прогноз рассчитан и сохранён в вашей истории.", "success")
+
+    return render_template(
+        "test.html",
+        title=config["title"],
+        subtitle=config["subtitle"],
+        target=config["target"],
+        target_name=config["target_name"],
+        project_code=project_code,
+        sections=SECTIONS,
+        questions=questions,
+        form_values=form_values,
+        result=prediction_result,
+        metrics=bundle["metrics"],
+        auto_start=auto_start,
+    )
+
+
 @app.route("/<project_code>/<section>")
 def project_section(project_code, section):
     if project_code not in PROJECTS or section not in SECTIONS:
         abort(404)
 
-    config, data, feature_columns, metrics = train_project_model(project_code)
+    bundle = get_project_bundle(project_code)
+    config = bundle["config"]
+    data = bundle["data"]
+    metrics = bundle["metrics"]
     target = config["target"]
+
     features = [
         {
-            "column": column,
-            "name": FEATURE_NAMES.get(column, column),
-            "kind": (
-                "Категориальный"
-                if column in CATEGORICAL_COLUMNS
-                or not pd.api.types.is_numeric_dtype(data[column])
-                else "Количественный"
-            ),
+            "column": col,
+            "name": FEATURE_META.get(col, {}).get("name", col),
+            "description": FEATURE_META.get(col, {}).get("description", ""),
+            "kind": "Категориальный" if col in CATEGORICAL_COLUMNS else "Количественный",
         }
-        for column in feature_columns
+        for col in bundle["feature_columns"]
     ]
-    chart = create_histogram(data[target], f"Распределение целевого признака: {target}")
+
+    chart = None
+    if section == "iad":
+        chart = create_histogram(data[target], f"Распределение целевого признака: {target}")
+
+    top_weights = get_top_weights(bundle["model_id"], limit=12) if section in ("model", "interpretation") else []
 
     return render_template(
         "project_section.html",
-        **config,
+        title=config["title"],
+        subtitle=config["subtitle"],
+        target=target,
+        target_name=config["target_name"],
         project_code=project_code,
         section=section,
         section_title=SECTIONS[section],
@@ -239,9 +393,12 @@ def project_section(project_code, section):
         metrics=metrics,
         features=features,
         chart=chart,
-        target_mean=data[target].mean(),
-        target_median=data[target].median(),
+        top_weights=top_weights,
+        target_mean=metrics["target_mean"],
+        target_median=metrics["target_median"],
     )
 
+
 if __name__ == "__main__":
+    ensure_initialized()
     app.run(debug=True)

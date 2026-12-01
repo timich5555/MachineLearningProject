@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+{% block title %}Тест — {{ subtitle }}{% endblock %}
+{% block main_class %}full-bleed{% endblock %}
+{% block content %}
+
+{# ================= ЭКРАН 1: ЗАСТАВКА ИЛИ РЕЗУЛЬТАТ ================= #}
+<section id="test-intro-screen" class="test-screen {% if auto_start %}hidden{% endif %}">
+    {% if result %}
+        <div class="test-hero-center">
+            <div class="result-showcase">
+                <span class="split-eyebrow" style="background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.4); color: #bae6fd;">
+                    {{ title }} · Запись №{{ result.log_id }}
+                </span>
+                <h1 style="margin: 10px 0 4px; font-size: 1.45rem; color: #cbd5e1;">Результат прогноза линейной регрессии</h1>
+                <div class="result-score-big">
+                    {% if target == "PHQ9_total" %}
+                        {{ "%.2f"|format(result.prediction) }} / 27
+                    {% else %}
+                        {{ "%.2f"|format(result.prediction) }} / 5.00
+                    {% endif %}
+                </div>
+
+                {% set max_scale = 27.0 if target == "PHQ9_total" else 5.0 %}
+                {% set pct = (result.prediction / max_scale * 100) %}
+                <div class="gauge-track">
+                    <div class="gauge-fill" style="width: {{ "%.1f"|format(pct if pct <= 100 else 100) }}%;"></div>
+                </div>
+
+                <div class="level-pill {{ result.interpretation.css }}">{{ result.interpretation.level }}</div>
+                <p style="color: #cbd5e1; margin: 10px auto 18px; max-width: 560px;">{{ result.interpretation.note }}</p>
+                <p style="font-size: 0.85rem; color: #94a3b8; margin-bottom: 24px;">
+                    Сырое значение модели: {{ "%.3f"|format(result.raw_prediction) }} · Время расчёта: {{ "%.2f"|format(result.elapsed_ms) }} мс
+                </p>
+
+                <div style="display:flex; justify-content:center; flex-wrap:wrap; gap:12px;">
+                    <button type="button" id="btn-retake-test" class="btn btn-primary btn-lg">Пройти тест заново</button>
+                    <a class="btn btn-secondary btn-lg" href="{{ url_for('history') }}">История прогнозов</a>
+                </div>
+            </div>
+        </div>
+    {% else %}
+        <div class="test-hero-center">
+            <span class="split-eyebrow" style="background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.4); color: #bae6fd;">
+                {{ title }} · {{ target }}
+            </span>
+            <h1 class="test-hero-title">{{ subtitle }}</h1>
+            <p class="test-hero-sub">
+                Ответьте последовательно на {{ questions|length }} вопросов анкеты — модель линейной регрессии рассчитает прогноз для целевого показателя <strong>{{ target }}</strong>.
+            </p>
+            <button type="button" id="btn-start-test" class="btn-start-test">Начать тест</button>
+        </div>
+    {% endif %}
+
+    <nav class="bottom-sections-bar" aria-label="Разделы анализа модели">
+        {% for key, label in sections.items() %}
+            <a href="{{ url_for('project_section', project_code=project_code, section=key) }}">{{ label }}</a>
+        {% endfor %}
+    </nav>
+</section>
+
+{# ================= ЭКРАН 2: ПОШАГОВЫЙ ТЕСТ НА ВЕСЬ ЭКРАН ================= #}
+<section id="test-wizard-screen" class="wizard-container {% if not auto_start %}hidden{% endif %}">
+    <div class="wizard-header">
+        <div class="wizard-progress-wrap">
+            <div class="wizard-step-label">
+                <span id="wizard-counter">Вопрос 1 из {{ questions|length }}</span>
+                <span id="wizard-percent">0%</span>
+            </div>
+            <div class="progress-track">
+                <div id="wizard-progress-fill" class="progress-fill"></div>
+            </div>
+        </div>
+        <button type="button" id="btn-exit-wizard" class="btn btn-secondary btn-sm">Выйти к описанию</button>
+    </div>
+
+    <form id="wizard-form" method="post" novalidate style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+        <div class="wizard-stage">
+            <button type="button" id="btn-prev" class="nav-arrow-btn" aria-label="Предыдущий вопрос" title="Предыдущий вопрос (←)">&#8592;</button>
+
+            <div class="wizard-card-viewport">
+                {% for q in questions %}
+                <div class="q-slide {% if loop.first %}is-active{% endif %}" data-index="{{ loop.index0 }}" data-kind="{{ q.kind }}" data-col="{{ q.column }}">
+                    <div class="q-badge">
+                        <span>Вопрос {{ q.number }} / {{ questions|length }}</span>
+                        <span class="code-tag">{{ q.column }}</span>
+                    </div>
+                    <h2 class="q-title">{{ q.name }}</h2>
+                    <p class="q-hint">{{ q.hint }}</p>
+
+                    {% if q.kind == "categorical" %}
+                        <div class="option-tiles">
+                            {% for opt in q.options %}
+                            <label class="option-tile">
+                                <input
+                                    type="radio"
+                                    name="{{ q.column }}"
+                                    value="{{ opt.code }}"
+                                    {% if form_values.get(q.column)|string == opt.code|string %}checked{% endif %}
+                                    required
+                                >
+                                <span class="option-tile-box">
+                                    <span class="option-code">{{ opt.code }}</span>
+                                    <span>{{ opt.label }}</span>
+                                </span>
+                            </label>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <div class="numeric-input-wrap">
+                            <input
+                                class="numeric-big-input"
+                                id="num_{{ q.column }}"
+                                name="{{ q.column }}"
+                                type="number"
+                                min="{{ q.min }}"
+                                max="{{ q.max }}"
+                                step="{{ q.step }}"
+                                value="{{ form_values.get(q.column, q.default) }}"
+                                required
+                            >
+                            <input
+                                class="numeric-slider"
+                                type="range"
+                                data-target="num_{{ q.column }}"
+                                min="{{ q.min }}"
+                                max="{{ q.max }}"
+                                step="{{ q.step }}"
+                                value="{{ form_values.get(q.column, q.default) }}"
+                            >
+                            <div class="numeric-bounds">
+                                <span>Мин: {{ q.min }}</span>
+                                <span>Макс: {{ q.max }}</span>
+                            </div>
+                        </div>
+                    {% endif %}
+
+                    <div class="q-error" data-error></div>
+                </div>
+                {% endfor %}
+            </div>
+
+            <button type="button" id="btn-next" class="nav-arrow-btn" aria-label="Следующий вопрос" title="Следующий вопрос (→)">&#8594;</button>
+        </div>
+
+        <div class="wizard-footer-actions">
+            <button type="submit" id="btn-submit-test" class="btn btn-primary btn-lg hidden">Рассчитать прогноз</button>
+        </div>
+    </form>
+</section>
+
+<script>
+(function() {
+    const introScreen = document.getElementById("test-intro-screen");
+    const wizardScreen = document.getElementById("test-wizard-screen");
+    const startBtn = document.getElementById("btn-start-test");
+    const retakeBtn = document.getElementById("btn-retake-test");
+    const exitBtn = document.getElementById("btn-exit-wizard");
+    const prevBtn = document.getElementById("btn-prev");
+    const nextBtn = document.getElementById("btn-next");
+    const submitBtn = document.getElementById("btn-submit-test");
+    const counterEl = document.getElementById("wizard-counter");
+    const percentEl = document.getElementById("wizard-percent");
+    const fillEl = document.getElementById("wizard-progress-fill");
+    const slides = Array.from(document.querySelectorAll(".q-slide"));
+
+    let current = 0;
+    let isAnimating = false;
+    const total = slides.length;
+
+    // Синхронизация ползунков и числовых полей
+    document.querySelectorAll(".numeric-slider").forEach(slider => {
+        const numInput = document.getElementById(slider.dataset.target);
+        if (!numInput) return;
+        slider.addEventListener("input", () => { numInput.value = slider.value; });
+        numInput.addEventListener("input", () => {
+            const v = parseFloat(numInput.value);
+            if (!isNaN(v)) slider.value = v;
+        });
+    });
+
+    function updateControls() {
+        const step = current + 1;
+        const pct = Math.round((step / total) * 100);
+        counterEl.textContent = `Вопрос ${step} из ${total}`;
+        percentEl.textContent = `${pct}%`;
+        fillEl.style.width = `${pct}%`;
+
+        prevBtn.disabled = (current === 0);
+        if (current === total - 1) {
+            nextBtn.classList.add("hidden");
+            submitBtn.classList.remove("hidden");
+        } else {
+            nextBtn.classList.remove("hidden");
+            submitBtn.classList.add("hidden");
+        }
+    }
+
+    function validateSlide(index) {
+        const slide = slides[index];
+        const errBox = slide.querySelector("[data-error]");
+        errBox.textContent = "";
+        errBox.classList.remove("visible");
+
+        if (slide.dataset.kind === "categorical") {
+            const checked = slide.querySelector('input[type="radio"]:checked');
+            if (!checked) {
+                errBox.textContent = "Выберите один из вариантов ответа.";
+                errBox.classList.add("visible");
+                return false;
+            }
+            return true;
+        } else {
+            const input = slide.querySelector('input[type="number"]');
+            const raw = input.value.trim();
+            if (raw === "") {
+                errBox.textContent = "Введите числовое значение.";
+                errBox.classList.add("visible");
+                return false;
+            }
+            const val = parseFloat(raw);
+            const min = parseFloat(input.min);
+            const max = parseFloat(input.max);
+            if (isNaN(val) || val < min || val > max) {
+                errBox.textContent = `Введите значение в диапазоне от ${min} до ${max}.`;
+                errBox.classList.add("visible");
+                return false;
+            }
+            return true;
+        }
+    }
+
+    function goToSlide(targetIndex, direction) {
+        if (isAnimating || targetIndex < 0 || targetIndex >= total || targetIndex === current) return;
+        isAnimating = true;
+
+        const outSlide = slides[current];
+        const inSlide = slides[targetIndex];
+
+        outSlide.classList.remove("is-active");
+        outSlide.classList.add("animating", direction === "next" ? "anim-out-left" : "anim-out-right");
+
+        inSlide.classList.add("animating", direction === "next" ? "anim-in-right" : "anim-in-left");
+
+        setTimeout(() => {
+            outSlide.classList.remove("animating", "anim-out-left", "anim-out-right");
+            inSlide.classList.remove("animating", "anim-in-right", "anim-in-left");
+            inSlide.classList.add("is-active");
+            current = targetIndex;
+            isAnimating = false;
+            updateControls();
+        }, 360);
+    }
+
+    function openWizard() {
+        introScreen.classList.add("hidden");
+        wizardScreen.classList.remove("hidden");
+        slides.forEach((s, idx) => {
+            s.classList.remove("is-active", "animating", "anim-out-left", "anim-in-right", "anim-out-right", "anim-in-left");
+            if (idx === 0) s.classList.add("is-active");
+        });
+        current = 0;
+        updateControls();
+    }
+
+    if (startBtn) startBtn.addEventListener("click", openWizard);
+    if (retakeBtn) retakeBtn.addEventListener("click", openWizard);
+    if (exitBtn) {
+        exitBtn.addEventListener("click", () => {
+            wizardScreen.classList.add("hidden");
+            introScreen.classList.remove("hidden");
+        });
+    }
+
+    nextBtn.addEventListener("click", () => {
+        if (validateSlide(current)) {
+            goToSlide(current + 1, "next");
+        }
+    });
+
+    prevBtn.addEventListener("click", () => {
+        goToSlide(current - 1, "prev");
+    });
+
+    document.getElementById("wizard-form").addEventListener("submit", (e) => {
+        if (!validateSlide(current)) {
+            e.preventDefault();
+        }
+    });
+
+    // Поддержка клавиш стрелок влево/вправо
+    document.addEventListener("keydown", (e) => {
+        if (wizardScreen.classList.contains("hidden")) return;
+        const tag = (document.activeElement && document.activeElement.tagName) || "";
+        if (tag === "INPUT" && document.activeElement.type === "number" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+            return;
+        }
+        if (e.key === "ArrowRight" && current < total - 1) {
+            e.preventDefault();
+            if (validateSlide(current)) goToSlide(current + 1, "next");
+        } else if (e.key === "ArrowLeft" && current > 0) {
+            e.preventDefault();
+            goToSlide(current - 1, "prev");
+        }
+    });
+
+    updateControls();
+})();
+</script>
+{% endblock %}

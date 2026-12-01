@@ -1,21 +1,46 @@
 {% extends "base.html" %}
-{% block title %}Ментальное здоровье — модель линейной регрессии{% endblock %}
+{% block title %}Главная — Линейная регрессия NHANES{% endblock %}
+{% block main_class %}full-bleed{% endblock %}
 {% block content %}
-<h1>Ментальное здоровье — модель линейной регрессии</h1>
-<p>Учебный проект на основе датасета NHANES.</p>
-<p><strong>Выполнили:</strong> Валитов Никита, Гареев Тимур.</p>
+<div class="home-split">
+    <section class="split-panel split-panel-gt">
+        <div class="split-glow"></div>
+        <div class="split-inner">
+            <span class="split-eyebrow">Задача №1 · Реализация Гареева (GT)</span>
+            <h1 class="split-title">Предсказание уровня депрессии PHQ-9</h1>
+            <p class="split-desc">
+                Оценка суммарного балла по опроснику депрессии PHQ-9 на основе демографических, социальных и поведенческих признаков взрослого участника.
+            </p>
+            <div class="split-pills">
+                <span class="pill">17 факторов</span>
+                <span class="pill">Шкала 0 – 27 баллов</span>
+                <span class="pill">Линейная регрессия</span>
+            </div>
+            <div class="split-actions">
+                <a class="btn btn-indigo btn-lg" href="{{ url_for('project_test', project_code='GT') }}">Перейти к тесту PHQ-9</a>
+                <a class="btn btn-secondary btn-lg" href="{{ url_for('project_home', project_code='GT') }}">Анализ и модель</a>
+            </div>
+        </div>
+    </section>
 
-<h2>Выберите реализацию</h2>
-
-<section>
-    <h3>Реализация Гареева</h3>
-    <p>Предсказание суммарного балла PHQ-9.</p>
-    <a href="{{ url_for('project_home', project_code='GT') }}">Перейти к реализации Гареева</a>
-</section>
-
-<section>
-    <h3>Реализация Валитова</h3>
-    <p>Предсказание относительного показателя дохода семьи INDFMPIR.</p>
-    <a href="{{ url_for('project_home', project_code='VN') }}">Перейти к реализации Валитова</a>
-</section>
+    <section class="split-panel split-panel-vn">
+        <div class="split-glow"></div>
+        <div class="split-inner">
+            <span class="split-eyebrow">Задача №2 · Реализация Валитова (VN)</span>
+            <h1 class="split-title">Предсказание достатка семьи INDFMPIR</h1>
+            <p class="split-desc">
+                Оценка отношения дохода семьи к официальному уровню бедности по социально-демографическим и поведенческим характеристикам участника.
+            </p>
+            <div class="split-pills">
+                <span class="pill">17 факторов</span>
+                <span class="pill">Шкала 0.0 – 5.0</span>
+                <span class="pill">Линейная регрессия</span>
+            </div>
+            <div class="split-actions">
+                <a class="btn btn-cyan btn-lg" href="{{ url_for('project_test', project_code='VN') }}">Перейти к тесту INDFMPIR</a>
+                <a class="btn btn-secondary btn-lg" href="{{ url_for('project_home', project_code='VN') }}">Анализ и модель</a>
+            </div>
+        </div>
+    </section>
+</div>
 {% endblock %}

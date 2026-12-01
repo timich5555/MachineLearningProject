@@ -2,12 +2,56 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>{% block title %}Ментальное здоровье — линейная регрессия{% endblock %}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}NHANES — линейная регрессия (PHQ-9 и INDFMPIR){% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <nav>
-        <a href="{{ url_for('home') }}">Главная</a>
-    </nav>
-    {% block content %}{% endblock %}
+    <header class="topbar">
+        <a class="topbar-brand" href="{{ url_for('home') }}">
+            <span class="brand-dot"></span>
+            NHANES ML — Линейная регрессия
+        </a>
+        <nav class="topbar-nav">
+            <a href="{{ url_for('home') }}">Главная</a>
+            <a href="{{ url_for('project_test', project_code='GT') }}">Тест PHQ-9</a>
+            <a href="{{ url_for('project_test', project_code='VN') }}">Тест INDFMPIR</a>
+            {% if current_user %}
+                <a href="{{ url_for('history') }}">История прогнозов</a>
+                {% if current_user.role_code == 'admin' %}
+                    <a href="{{ url_for('admin_panel') }}">Админ-панель</a>
+                {% endif %}
+                <span class="user-badge">
+                    {{ current_user.login }} ({% if current_user.is_superadmin %}Главный админ{% else %}{{ current_user.role_name }}{% endif %})
+                </span>
+                <a href="{{ url_for('logout') }}">Выйти</a>
+            {% else %}
+                <a href="{{ url_for('login') }}">Войти</a>
+                <a class="nav-accent" href="{{ url_for('register') }}">Регистрация</a>
+            {% endif %}
+        </nav>
+    </header>
+
+    <div class="page-main">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-wrap">
+                    <ul class="flash-list">
+                        {% for category, message in messages %}
+                            <li class="flash flash-{{ category }}">{{ message }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <main class="{% block main_class %}container{% endblock %}">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <strong>Выполнили:</strong> Валитов Никита, Гареев Тимур · Проект по дисциплине "Введение в машинное обучение" (NHANES 2021–2023)
+    </footer>
 </body>
 </html>
