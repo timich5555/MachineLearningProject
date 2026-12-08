@@ -11,26 +11,52 @@
                 <span class="split-eyebrow" style="background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.4); color: #bae6fd;">
                     {{ title }} · Запись №{{ result.log_id }}
                 </span>
-                <h1 style="margin: 10px 0 4px; font-size: 1.45rem; color: #cbd5e1;">Результат прогноза линейной регрессии</h1>
-                <div class="result-score-big">
-                    {% if target == "PHQ9_total" %}
-                        {{ "%.2f"|format(result.prediction) }} / 27
-                    {% else %}
-                        {{ "%.2f"|format(result.prediction) }} / 5.00
-                    {% endif %}
-                </div>
 
-                {% set max_scale = 27.0 if target == "PHQ9_total" else 5.0 %}
-                {% set pct = (result.prediction / max_scale * 100) %}
-                <div class="gauge-track">
-                    <div class="gauge-fill" style="width: {{ "%.1f"|format(pct if pct <= 100 else 100) }}%;"></div>
-                </div>
+                {% if task_type == "classification" %}
+                    <h1 style="margin: 10px 0 4px; font-size: 1.45rem; color: #cbd5e1;">Результат классификации (логистическая регрессия)</h1>
+                    <div class="result-score-big">Уровень {{ result.prediction }} / 5</div>
+                    <div class="level-pill {{ result.interpretation.css }}">{{ result.interpretation.level }}</div>
+                    <p style="color: #cbd5e1; margin: 10px auto 18px; max-width: 560px;">{{ result.interpretation.note }}</p>
 
-                <div class="level-pill {{ result.interpretation.css }}">{{ result.interpretation.level }}</div>
-                <p style="color: #cbd5e1; margin: 10px auto 18px; max-width: 560px;">{{ result.interpretation.note }}</p>
-                <p style="font-size: 0.85rem; color: #94a3b8; margin-bottom: 24px;">
-                    Сырое значение модели: {{ "%.3f"|format(result.raw_prediction) }} · Время расчёта: {{ "%.2f"|format(result.elapsed_ms) }} мс
-                </p>
+                    <div class="proba-list">
+                        {% for item in result.class_probs %}
+                        <div class="proba-row {% if item.is_top %}is-top{% endif %}">
+                            <div class="proba-header">
+                                <span><strong>{{ item.code }}.</strong> {{ item.label }}</span>
+                                <span>{{ "%.1f"|format(item.pct) }}%</span>
+                            </div>
+                            <div class="proba-bar-track">
+                                <div class="proba-bar-fill" style="width: {{ item.pct }}%;"></div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+
+                    <p style="font-size: 0.85rem; color: #94a3b8; margin: 18px 0 24px;">
+                        Время расчёта: {{ "%.2f"|format(result.elapsed_ms) }} мс
+                    </p>
+                {% else %}
+                    <h1 style="margin: 10px 0 4px; font-size: 1.45rem; color: #cbd5e1;">Результат прогноза линейной регрессии</h1>
+                    <div class="result-score-big">
+                        {% if target == "PHQ9_total" %}
+                            {{ "%.2f"|format(result.prediction) }} / 27
+                        {% else %}
+                            {{ "%.2f"|format(result.prediction) }} / 5.00
+                        {% endif %}
+                    </div>
+
+                    {% set max_scale = 27.0 if target == "PHQ9_total" else 5.0 %}
+                    {% set pct = (result.prediction / max_scale * 100) %}
+                    <div class="gauge-track">
+                        <div class="gauge-fill" style="width: {{ "%.1f"|format(pct if pct <= 100 else 100) }}%;"></div>
+                    </div>
+
+                    <div class="level-pill {{ result.interpretation.css }}">{{ result.interpretation.level }}</div>
+                    <p style="color: #cbd5e1; margin: 10px auto 18px; max-width: 560px;">{{ result.interpretation.note }}</p>
+                    <p style="font-size: 0.85rem; color: #94a3b8; margin-bottom: 24px;">
+                        Сырое значение модели: {{ "%.3f"|format(result.raw_prediction) }} · Время расчёта: {{ "%.2f"|format(result.elapsed_ms) }} мс
+                    </p>
+                {% endif %}
 
                 <div style="display:flex; justify-content:center; flex-wrap:wrap; gap:12px;">
                     <button type="button" id="btn-retake-test" class="btn btn-primary btn-lg">Пройти тест заново</button>
@@ -45,7 +71,7 @@
             </span>
             <h1 class="test-hero-title">{{ subtitle }}</h1>
             <p class="test-hero-sub">
-                Ответьте последовательно на {{ questions|length }} вопросов анкеты — модель линейной регрессии рассчитает прогноз для целевого показателя <strong>{{ target }}</strong>.
+                Ответьте последовательно на {{ questions|length }} вопросов анкеты — модель {{ "логистической" if task_type == "classification" else "линейной" }} регрессии рассчитает прогноз для целевого показателя <strong>{{ target }}</strong>.
             </p>
             <button type="button" id="btn-start-test" class="btn-start-test">Начать тест</button>
         </div>

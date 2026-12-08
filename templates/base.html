@@ -16,6 +16,7 @@
             <a href="{{ url_for('home') }}">Главная</a>
             <a href="{{ url_for('project_test', project_code='GT') }}">Тест PHQ-9</a>
             <a href="{{ url_for('project_test', project_code='VN') }}">Тест INDFMPIR</a>
+            <a href="{{ url_for('project_test', project_code='EDU') }}">Тест DMDEDUC2</a>
             {% if current_user %}
                 <a href="{{ url_for('history') }}">История прогнозов</a>
                 {% if current_user.role_code == 'admin' %}

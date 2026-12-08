@@ -277,11 +277,16 @@ def seed_reference_data(db_path: Path = DB_PATH, load_observations: bool = True)
         }
 
         # 4. СПРАВОЧНИК_МЕТРИК
+        # 4. СПРАВОЧНИК_МЕТРИК
         metrics_ref = [
             ("MAE", "Средняя абсолютная ошибка (Mean Absolute Error)", "min"),
             ("MSE", "Среднеквадратичная ошибка (Mean Squared Error)", "min"),
             ("RMSE", "Корень из среднеквадратичной ошибки (Root Mean Squared Error)", "min"),
             ("R2", "Коэффициент детерминации (R²)", "max"),
+            ("ACCURACY", "Доля правильных ответов (Accuracy)", "max"),
+            ("F1_MACRO", "Макро-усреднённая F1-мера (F1 Macro)", "max"),
+            ("PRECISION_MACRO", "Макро-усреднённая точность (Precision Macro)", "max"),
+            ("RECALL_MACRO", "Макро-усреднённая полнота (Recall Macro)", "max"),
         ]
         cur.executemany(
             'INSERT OR IGNORE INTO "СПРАВОЧНИК_МЕТРИК" ("код_метрики", "название", "направление_оптимизации") VALUES (?, ?, ?)',
@@ -355,22 +360,31 @@ def seed_reference_data(db_path: Path = DB_PATH, load_observations: bool = True)
                     (fid, str(code), label, order),
                 )
 
-        # 8. ЗАДАЧА_ЗМО (2 задачи линейной регрессии)
+        # 8. ЗАДАЧА_ЗМО (2 задачи линейной регрессии + 1 задача классификации)
         tasks_data = [
             (
+                "regression",
                 "Предсказание суммарного балла депрессии PHQ-9",
                 "PHQ9_total",
                 "Предсказать суммарный балл по опроснику депрессии PHQ-9 (от 0 до 27) по демографическим, социальным и поведенческим признакам взрослого участника NHANES 2021–2023.",
                 "Непрерывная регрессия (0–27); интерпретация по клиническим порогам: 0–4 минимальные, 5–9 лёгкие, 10–14 умеренные, 15–19 умеренно тяжёлые, 20–27 тяжёлые.",
             ),
             (
+                "regression",
                 "Предсказание относительного показателя дохода семьи INDFMPIR",
                 "INDFMPIR",
                 "Предсказать отношение дохода семьи к официальному уровню бедности (INDFMPIR, от 0 до 5) по демографическим, социальным и поведенческим характеристикам взрослого участника NHANES 2021–2023.",
                 "Непрерывная регрессия (0–5, обрезка сверху на значении 5); пропуски целевой переменной исключены из обучения.",
             ),
+            (
+                "classification",
+                "Классификация уровня образования DMDEDUC2 (1–5)",
+                "DMDEDUC2",
+                "Классифицировать уровень образования взрослого участника NHANES (категории 1–5) по социально-демографическим, экономическим и поведенческим признакам.",
+                "Многоклассовая классификация (5 классов: 1 — ниже 9 класса, 2 — 9–11 классы, 3 — средняя школа/GED, 4 — колледж/Associate, 5 — высшее образование).",
+            ),
         ]
-        for title, target_col, formulation, disc_rule in tasks_data:
+        for task_type_code, title, target_col, formulation, disc_rule in tasks_data:
             exists = cur.execute(
                 'SELECT "id_задачи" FROM "ЗАДАЧА_ЗМО" WHERE "id_датасета" = ? AND "id_целевого_признака" = ?',
                 (dataset_id, feature_id_map[target_col]),
@@ -381,7 +395,7 @@ def seed_reference_data(db_path: Path = DB_PATH, load_observations: bool = True)
                     '("id_типа_задачи", "id_датасета", "id_целевого_признака", "название", "формулировка", "правило_дискретизации") '
                     'VALUES (?, ?, ?, ?, ?, ?)',
                     (
-                        ttype_map["regression"],
+                        ttype_map[task_type_code],
                         dataset_id,
                         feature_id_map[target_col],
                         title,
@@ -389,7 +403,6 @@ def seed_reference_data(db_path: Path = DB_PATH, load_observations: bool = True)
                         disc_rule,
                     ),
                 )
-
         # 9. НАБЛЮДЕНИЕ и 10. ЗНАЧЕНИЕ_ПРИЗНАКА_НАБЛЮДЕНИЯ
         if load_observations:
             obs_count = cur.execute(
@@ -575,7 +588,7 @@ def log_inference(
 
 def get_inference_history(user_id: int, is_admin: bool = False, limit: int = 50) -> List[Dict[str, Any]]:
     query = (
-        'SELECT l."id_лога", l."предсказание", l."время_выполнения_мс", l."дата_запроса", '
+        'SELECT l."id_лога", l."предсказание", l."вероятности_json", l."время_выполнения_мс", l."дата_запроса", '
         'l."входные_данные_json", '
         'u."логин", '
         'm."код_итерации", m."алгоритм", '
@@ -597,16 +610,31 @@ def get_inference_history(user_id: int, is_admin: bool = False, limit: int = 50)
     with get_connection() as conn:
         rows = conn.execute(query, params).fetchall()
 
+    edu_labels = {
+        str(code): label
+        for code, label, _ in FEATURE_META.get("DMDEDUC2", {}).get("categories", [])
+    }
+
     result = []
     for r in rows:
+        target = r["целевой_признак"]
+        pred_val = r["предсказание"]
+        if target == "DMDEDUC2":
+            cls_code = str(int(round(pred_val)))
+            pred_display = f"Уровень {cls_code} ({edu_labels.get(cls_code, cls_code)})"
+        else:
+            pred_display = f"{pred_val:.2f}"
+
         result.append({
             "id": r["id_лога"],
             "login": r["логин"],
             "task_name": r["задача_название"],
-            "target": r["целевой_признак"],
+            "target": target,
             "iteration": r["код_итерации"],
             "algorithm": r["алгоритм"],
-            "prediction": r["предсказание"],
+            "prediction": pred_val,
+            "prediction_display": pred_display,
+            "probabilities": json.loads(r["вероятности_json"]) if r["вероятности_json"] else None,
             "elapsed_ms": r["время_выполнения_мс"],
             "created_at": r["дата_запроса"],
             "inputs": json.loads(r["входные_данные_json"]),

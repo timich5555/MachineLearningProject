@@ -61,7 +61,7 @@
                 <li>Более низкий достаток (INDFMPIR), отсутствие сбережений (INQ300) и низкая продовольственная безопасность (FSDAD) связаны с более выраженными симптомами депрессии.</li>
                 <li>Курение, частое употребление алкоголя и низкая физическая активность ассоциированы с более высоким баллом PHQ-9.</li>
             </ul>
-        {% else %}
+        {% elif target == "INDFMPIR" %}
             <h3>Гипотезы</h3>
             <ul>
                 <li>Более высокий уровень образования (DMDEDUC2) связан с более высоким INDFMPIR.</li>
@@ -70,11 +70,24 @@
                 <li>Более высокий уровень депрессии (PHQ9_total) ассоциирован с более низким достатком (ассоциация, не причинность).</li>
                 <li>Образ жизни объясняет достаток слабее по сравнению с социально-демографическими признаками.</li>
             </ul>
+        {% else %}
+            <h3>Гипотезы</h3>
+            <ul>
+                <li>Отношение дохода семьи к уровню бедности (INDFMPIR) и наличие сбережений (INQ300) являются наиболее сильными предикторами уровня образования.</li>
+                <li>Курение (SMQ020, SMQ040) и низкая продовольственная безопасность (FSDAD) чаще встречаются в группах с более низким уровнем образования.</li>
+                <li>Возрастная структура (RIDAGEYR) и семейное положение (DMDMARTZ) отражают когортные различия в доступности высшего образования.</li>
+            </ul>
         {% endif %}
 
     {% elif section == "model" %}
-        <h2>Модель линейной регрессии</h2>
-        <p>Используется множественная линейная регрессия (<code>sklearn.linear_model.LinearRegression</code>) в составе единого <code>Pipeline</code>. Разбиение выборки: 80% обучение / 20% тест (<code>random_state=42</code>).</p>
+        {% if task_type == "classification" %}
+            <h2>Модель логистической регрессии</h2>
+            <p>Используется многоклассовая логистическая регрессия (<code>sklearn.linear_model.LogisticRegression</code>) в составе единого <code>Pipeline</code>. Стратифицированное разбиение выборки: 80% обучение / 20% тест (<code>random_state=42</code>).</p>
+        {% else %}
+            <h2>Модель линейной регрессии</h2>
+            <p>Используется множественная линейная регрессия (<code>sklearn.linear_model.LinearRegression</code>) в составе единого <code>Pipeline</code>. Разбиение выборки: 80% обучение / 20% тест (<code>random_state=42</code>).</p>
+        {% endif %}
+
         <ul>
             <li>Количественные признаки: заполнение пропусков медианой (<code>SimpleImputer(strategy='median')</code>) + стандартизация (<code>StandardScaler</code>).</li>
             <li>Категориальные признаки: заполнение пропусков модой (<code>SimpleImputer(strategy='most_frequent')</code>) + кодирование <code>OneHotEncoder</code>.</li>
@@ -102,29 +115,50 @@
 
     {% elif section == "evaluation" %}
         <h2>Оценка качества модели</h2>
-        <h3>Тестовая выборка ({{ metrics.test_size }} наблюдений)</h3>
-        <div class="metrics-row">
-            <div class="metric-box"><div class="metric-label">MAE</div><div class="metric-value">{{ "%.4f"|format(metrics.test.MAE) }}</div></div>
-            <div class="metric-box"><div class="metric-label">MSE</div><div class="metric-value">{{ "%.4f"|format(metrics.test.MSE) }}</div></div>
-            <div class="metric-box"><div class="metric-label">RMSE</div><div class="metric-value">{{ "%.4f"|format(metrics.test.RMSE) }}</div></div>
-            <div class="metric-box"><div class="metric-label">R²</div><div class="metric-value">{{ "%.4f"|format(metrics.test.R2) }}</div></div>
-        </div>
-        <h3>Обучающая выборка ({{ metrics.train_size }} наблюдений)</h3>
-        <div class="metrics-row">
-            <div class="metric-box"><div class="metric-label">MAE</div><div class="metric-value">{{ "%.4f"|format(metrics.train.MAE) }}</div></div>
-            <div class="metric-box"><div class="metric-label">MSE</div><div class="metric-value">{{ "%.4f"|format(metrics.train.MSE) }}</div></div>
-            <div class="metric-box"><div class="metric-label">RMSE</div><div class="metric-value">{{ "%.4f"|format(metrics.train.RMSE) }}</div></div>
-            <div class="metric-box"><div class="metric-label">R²</div><div class="metric-value">{{ "%.4f"|format(metrics.train.R2) }}</div></div>
-        </div>
+        {% if task_type == "classification" %}
+            <h3>Тестовая выборка ({{ metrics.test_size }} наблюдений)</h3>
+            <div class="metrics-row">
+                <div class="metric-box"><div class="metric-label">Accuracy</div><div class="metric-value">{{ "%.4f"|format(metrics.test.ACCURACY) }}</div></div>
+                <div class="metric-box"><div class="metric-label">F1 (macro)</div><div class="metric-value">{{ "%.4f"|format(metrics.test.F1_MACRO) }}</div></div>
+                <div class="metric-box"><div class="metric-label">Precision (macro)</div><div class="metric-value">{{ "%.4f"|format(metrics.test.PRECISION_MACRO) }}</div></div>
+                <div class="metric-box"><div class="metric-label">Recall (macro)</div><div class="metric-value">{{ "%.4f"|format(metrics.test.RECALL_MACRO) }}</div></div>
+            </div>
+            <h3>Обучающая выборка ({{ metrics.train_size }} наблюдений)</h3>
+            <div class="metrics-row">
+                <div class="metric-box"><div class="metric-label">Accuracy</div><div class="metric-value">{{ "%.4f"|format(metrics.train.ACCURACY) }}</div></div>
+                <div class="metric-box"><div class="metric-label">F1 (macro)</div><div class="metric-value">{{ "%.4f"|format(metrics.train.F1_MACRO) }}</div></div>
+                <div class="metric-box"><div class="metric-label">Precision (macro)</div><div class="metric-value">{{ "%.4f"|format(metrics.train.PRECISION_MACRO) }}</div></div>
+                <div class="metric-box"><div class="metric-label">Recall (macro)</div><div class="metric-value">{{ "%.4f"|format(metrics.train.RECALL_MACRO) }}</div></div>
+            </div>
+        {% else %}
+            <h3>Тестовая выборка ({{ metrics.test_size }} наблюдений)</h3>
+            <div class="metrics-row">
+                <div class="metric-box"><div class="metric-label">MAE</div><div class="metric-value">{{ "%.4f"|format(metrics.test.MAE) }}</div></div>
+                <div class="metric-box"><div class="metric-label">MSE</div><div class="metric-value">{{ "%.4f"|format(metrics.test.MSE) }}</div></div>
+                <div class="metric-box"><div class="metric-label">RMSE</div><div class="metric-value">{{ "%.4f"|format(metrics.test.RMSE) }}</div></div>
+                <div class="metric-box"><div class="metric-label">R²</div><div class="metric-value">{{ "%.4f"|format(metrics.test.R2) }}</div></div>
+            </div>
+            <h3>Обучающая выборка ({{ metrics.train_size }} наблюдений)</h3>
+            <div class="metrics-row">
+                <div class="metric-box"><div class="metric-label">MAE</div><div class="metric-value">{{ "%.4f"|format(metrics.train.MAE) }}</div></div>
+                <div class="metric-box"><div class="metric-label">MSE</div><div class="metric-value">{{ "%.4f"|format(metrics.train.MSE) }}</div></div>
+                <div class="metric-box"><div class="metric-label">RMSE</div><div class="metric-value">{{ "%.4f"|format(metrics.train.RMSE) }}</div></div>
+                <div class="metric-box"><div class="metric-label">R²</div><div class="metric-value">{{ "%.4f"|format(metrics.train.R2) }}</div></div>
+            </div>
+        {% endif %}
 
     {% elif section == "interpretation" %}
         <h2>Интерпретация результатов</h2>
         {% if target == "PHQ9_total" %}
             <p>Модель предсказывает суммарный балл PHQ-9 на основе социально-демографических характеристик и факторов образа жизни. PHQ-9 является скрининговым инструментом и не заменяет клиническую диагностику.</p>
-        {% else %}
+            <p>MAE и RMSE отражают среднюю ошибку прогноза в единицах целевой переменной, а R² показывает долю дисперсии, объяснённую моделью. Выявленные зависимости носят корреляционный, а не причинно-следственный характер.</p>
+        {% elif target == "INDFMPIR" %}
             <p>INDFMPIR — относительный показатель дохода семьи по отношению к федеральной черте бедности (1.0 ≈ уровень бедности). Из-за ограничения шкалы сверху на значении 5.0 линейная модель систематически занижает предсказания для наиболее обеспеченных семей.</p>
+            <p>MAE и RMSE отражают среднюю ошибку прогноза в единицах целевой переменной, а R² показывает долю дисперсии, объяснённую моделью. Выявленные зависимости носят корреляционный, а не причинно-следственный характер.</p>
+        {% else %}
+            <p>Многоклассовая логистическая регрессия оценивает апостериорную вероятность принадлежности респондента к каждой из пяти категорий образования NHANES (<code>DMDEDUC2</code> от 1 до 5) и выбирает наиболее вероятный класс.</p>
+            <p>Поскольку классы в выборке распределены неравномерно (преобладают группы 4 и 5), наряду с общей долей верных ответов (Accuracy) оценивается макро-усреднённая F1-мера (F1 macro), учитывающая качество распознавания всех пяти уровней образования.</p>
         {% endif %}
-        <p>MAE и RMSE отражают среднюю ошибку прогноза в единицах целевой переменной, а R² показывает долю дисперсии, объяснённую моделью. Выявленные зависимости носят корреляционный, а не причинно-следственный характер.</p>
     {% endif %}
 </div>
 {% endblock %}

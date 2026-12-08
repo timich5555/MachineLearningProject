@@ -24,7 +24,7 @@
                         <td>{{ r.id }}</td>
                         <td>{{ r.created_at }}</td>
                         <td>{{ r.task_name }} <span class="code-tag">{{ r.target }}</span></td>
-                        <td><strong style="color:#38bdf8;">{{ "%.2f"|format(r.prediction) }}</strong></td>
+                        <td><strong style="color:#38bdf8;">{{ r.prediction_display }}</strong></td>
                         <td>{{ "%.2f"|format(r.elapsed_ms) }}</td>
                         <td>
                             <details class="answers-details">
@@ -46,6 +46,7 @@
         <div style="display:flex; gap:12px; margin-top:16px; flex-wrap:wrap;">
             <a class="btn btn-indigo" href="{{ url_for('project_test', project_code='GT') }}">Тест PHQ-9</a>
             <a class="btn btn-cyan" href="{{ url_for('project_test', project_code='VN') }}">Тест INDFMPIR</a>
+            <a class="btn btn-violet" href="{{ url_for('project_test', project_code='EDU') }}">Тест DMDEDUC2</a>
         </div>
     {% endif %}
 </div>

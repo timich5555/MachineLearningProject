@@ -1,4 +1,4 @@
-"""Сервис обучения, сохранения и инференса моделей линейной регрессии (PHQ-9 и INDFMPIR)."""
+"""Сервис обучения, сохранения и инференса моделей ML (PHQ-9, INDFMPIR и DMDEDUC2)."""
 
 import json
 import time
@@ -10,8 +10,16 @@ import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.metrics import (
+    accuracy_score,
+    f1_score,
+    mean_absolute_error,
+    mean_squared_error,
+    precision_score,
+    r2_score,
+    recall_score,
+)
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -32,29 +40,10 @@ CATEGORICAL_COLUMNS = [
     "INQ300",
 ]
 
-# 17 факторов для каждой задачи в точном соответствии с постановкой
-COMMON_FACTORS = [
-    "RIDAGEYR",
-    "RIAGENDR",
-    "DMDEDUC2",
-    "DMDMARTZ",
-    "DMDHHSIZ",
-    "average_sleep_hours",
-    "SMQ020",
-    "SMQ040",
-    "ALQ121",
-    "ALQ130",
-    "ALQ142",
-    "moderate_activity_min_week",
-    "vigorous_activity_min_week",
-    "sedentary_minutes",
-    "FSDAD",
-    "INQ300",
-]
-
 PROJECTS: Dict[str, Dict[str, Any]] = {
     "GT": {
         "code": "GT",
+        "task_type": "regression",
         "target": "PHQ9_total",
         "target_name": "PHQ9_total — суммарный балл PHQ-9 (0–27)",
         "title": "Реализация Гареева",
@@ -71,6 +60,7 @@ PROJECTS: Dict[str, Dict[str, Any]] = {
     },
     "VN": {
         "code": "VN",
+        "task_type": "regression",
         "target": "INDFMPIR",
         "target_name": "INDFMPIR — отношение дохода семьи к уровню бедности (0–5)",
         "title": "Реализация Валитова",
@@ -85,37 +75,52 @@ PROJECTS: Dict[str, Dict[str, Any]] = {
         ],
         "clip_range": (0.0, 5.0),
     },
+    "EDU": {
+        "code": "EDU",
+        "task_type": "classification",
+        "target": "DMDEDUC2",
+        "target_name": "DMDEDUC2 — уровень образования участника (1–5)",
+        "title": "Классификация образования",
+        "subtitle": "Предсказание уровня образования (DMDEDUC2) логистической регрессией",
+        "iteration_code": "EDU_LOGREG_V1",
+        "features": [
+            "RIDAGEYR", "RIAGENDR", "DMDMARTZ", "INDFMPIR",
+            "DMDHHSIZ", "average_sleep_hours", "SMQ020", "SMQ040",
+            "ALQ121", "ALQ130", "ALQ142",
+            "moderate_activity_min_week", "vigorous_activity_min_week",
+            "sedentary_minutes", "FSDAD", "INQ300",
+        ],
+    },
 }
 
-# Конфигурация вопросов анкеты (подсказки, диапазоны, шаги, значения по умолчанию)
 QUESTION_SPEC: Dict[str, Dict[str, Any]] = {
     "RIDAGEYR": {
-        "question": "1. Укажите ваш возраст (в полных годах)",
+        "question": "Укажите ваш возраст (в полных годах)",
         "hint": "От 18 до 80 (80 означает «80 лет и старше»).",
         "min": 18, "max": 80, "step": 1, "default": 35,
     },
     "RIAGENDR": {
-        "question": "2. Укажите ваш пол",
+        "question": "Укажите ваш пол",
         "hint": "Выберите вариант из списка.",
         "default": "1",
     },
     "DMDEDUC2": {
-        "question": "3. Какой у вас уровень образования?",
+        "question": "Какой у вас уровень образования?",
         "hint": "По шкале NHANES от 1 до 5.",
         "default": "5",
     },
     "DMDMARTZ": {
-        "question": "4. Каково ваше семейное положение?",
+        "question": "Каково ваше семейное положение?",
         "hint": "Выберите наиболее подходящий вариант.",
         "default": "1",
     },
     "INDFMPIR": {
-        "question": "5. Отношение дохода семьи к уровню бедности (INDFMPIR)",
+        "question": "Отношение дохода семьи к уровню бедности (INDFMPIR)",
         "hint": "От 0.0 до 5.0 (1.0 ≈ черта бедности; 3.0 ≈ средний доход; 5.0 = в 5 раз выше черты бедности и более).",
         "min": 0.0, "max": 5.0, "step": 0.1, "default": 3.0,
     },
     "PHQ9_total": {
-        "question": "17. Суммарный балл по опроснику депрессии PHQ-9",
+        "question": "Суммарный балл по опроснику депрессии PHQ-9",
         "hint": "От 0 до 27 (0–4 — минимальные симптомы, 5–9 — лёгкие, 10–14 — умеренные, 15+ — выраженные).",
         "min": 0, "max": 27, "step": 1, "default": 4,
     },
@@ -185,9 +190,10 @@ _MODEL_CACHE: Dict[str, Dict[str, Any]] = {}
 
 
 def build_and_save_model(project_code: str) -> Dict[str, Any]:
-    """Обучает модель линейной регрессии, сохраняет .joblib и записывает метаданные в БД."""
+    """Обучает модель (линейную или логистическую регрессию), сохраняет .joblib и записывает метаданные в БД."""
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     config = PROJECTS[project_code]
+    task_type = config["task_type"]
     target = config["target"]
     feature_columns = list(config["features"])
 
@@ -196,13 +202,15 @@ def build_and_save_model(project_code: str) -> Dict[str, Any]:
     data[target] = pd.to_numeric(data[target], errors="coerce")
     data = data.dropna(subset=[target])
 
+    if task_type == "classification":
+        data[target] = data[target].astype(int)
+
     categorical = [c for c in feature_columns if c in CATEGORICAL_COLUMNS]
     numeric = [c for c in feature_columns if c not in categorical]
 
     for col in numeric:
         data[col] = pd.to_numeric(data[col], errors="coerce")
     for col in categorical:
-        # Приводим категориальные коды к чистым строкам ('1', '2', ...), сохраняя NaN
         data[col] = data[col].apply(
             lambda v: np.nan if pd.isna(v) else (str(int(v)) if isinstance(v, (int, float)) and float(v).is_integer() else str(v))
         )
@@ -221,46 +229,83 @@ def build_and_save_model(project_code: str) -> Dict[str, Any]:
         ("categorical", categorical_pipeline, categorical),
     ])
 
+    if task_type == "classification":
+        estimator = LogisticRegression(max_iter=1000, random_state=42)
+    else:
+        estimator = LinearRegression()
+
     pipeline = Pipeline([
         ("preprocessing", preprocessing),
-        ("regression", LinearRegression()),
+        ("estimator", estimator),
     ])
 
     X = data[feature_columns]
     y = data[target]
+
+    stratify_arg = y if task_type == "classification" else None
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42
+        X, y, test_size=0.2, random_state=42, stratify=stratify_arg
     )
 
     pipeline.fit(X_train, y_train)
     pred_train = pipeline.predict(X_train)
     pred_test = pipeline.predict(X_test)
 
-    metrics = {
-        "train": {
-            "MAE": float(mean_absolute_error(y_train, pred_train)),
-            "MSE": float(mean_squared_error(y_train, pred_train)),
-            "RMSE": float(mean_squared_error(y_train, pred_train) ** 0.5),
-            "R2": float(r2_score(y_train, pred_train)),
-        },
-        "test": {
-            "MAE": float(mean_absolute_error(y_test, pred_test)),
-            "MSE": float(mean_squared_error(y_test, pred_test)),
-            "RMSE": float(mean_squared_error(y_test, pred_test) ** 0.5),
-            "R2": float(r2_score(y_test, pred_test)),
-        },
-        "mae": float(mean_absolute_error(y_test, pred_test)),
-        "rmse": float(mean_squared_error(y_test, pred_test) ** 0.5),
-        "r2": float(r2_score(y_test, pred_test)),
-        "train_size": int(len(X_train)),
-        "test_size": int(len(X_test)),
-        "rows": int(len(data)),
-        "features": int(len(feature_columns)),
-        "target_mean": float(y.mean()),
-        "target_median": float(y.median()),
-    }
+    if task_type == "classification":
+        train_metrics = {
+            "ACCURACY": float(accuracy_score(y_train, pred_train)),
+            "F1_MACRO": float(f1_score(y_train, pred_train, average="macro", zero_division=0)),
+            "PRECISION_MACRO": float(precision_score(y_train, pred_train, average="macro", zero_division=0)),
+            "RECALL_MACRO": float(recall_score(y_train, pred_train, average="macro", zero_division=0)),
+        }
+        test_metrics = {
+            "ACCURACY": float(accuracy_score(y_test, pred_test)),
+            "F1_MACRO": float(f1_score(y_test, pred_test, average="macro", zero_division=0)),
+            "PRECISION_MACRO": float(precision_score(y_test, pred_test, average="macro", zero_division=0)),
+            "RECALL_MACRO": float(recall_score(y_test, pred_test, average="macro", zero_division=0)),
+        }
+        metrics = {
+            "task_type": "classification",
+            "train": train_metrics,
+            "test": test_metrics,
+            "accuracy": test_metrics["ACCURACY"],
+            "f1_macro": test_metrics["F1_MACRO"],
+            "train_size": int(len(X_train)),
+            "test_size": int(len(X_test)),
+            "rows": int(len(data)),
+            "features": int(len(feature_columns)),
+            "target_mean": float(y.mean()),
+            "target_median": float(y.median()),
+            "target_mode": int(y.mode().iloc[0]),
+        }
+        model_rel_path = f"models/{project_code}_logistic_regression.joblib"
+    else:
+        metrics = {
+            "task_type": "regression",
+            "train": {
+                "MAE": float(mean_absolute_error(y_train, pred_train)),
+                "MSE": float(mean_squared_error(y_train, pred_train)),
+                "RMSE": float(mean_squared_error(y_train, pred_train) ** 0.5),
+                "R2": float(r2_score(y_train, pred_train)),
+            },
+            "test": {
+                "MAE": float(mean_absolute_error(y_test, pred_test)),
+                "MSE": float(mean_squared_error(y_test, pred_test)),
+                "RMSE": float(mean_squared_error(y_test, pred_test) ** 0.5),
+                "R2": float(r2_score(y_test, pred_test)),
+            },
+            "mae": float(mean_absolute_error(y_test, pred_test)),
+            "rmse": float(mean_squared_error(y_test, pred_test) ** 0.5),
+            "r2": float(r2_score(y_test, pred_test)),
+            "train_size": int(len(X_train)),
+            "test_size": int(len(X_test)),
+            "rows": int(len(data)),
+            "features": int(len(feature_columns)),
+            "target_mean": float(y.mean()),
+            "target_median": float(y.median()),
+        }
+        model_rel_path = f"models/{project_code}_linear_regression.joblib"
 
-    model_rel_path = f"models/{project_code}_linear_regression.joblib"
     model_abs_path = BASE_DIR / model_rel_path
     joblib.dump(pipeline, model_abs_path)
 
@@ -297,6 +342,8 @@ def _save_model_to_db(
     metrics: Dict[str, Any],
     model_rel_path: str,
 ) -> int:
+    task_type = config["task_type"]
+
     with get_connection() as conn:
         cur = conn.cursor()
 
@@ -315,14 +362,21 @@ def _save_model_to_db(
             (config["iteration_code"],),
         ).fetchone()
 
-        hyperparams = json.dumps({"fit_intercept": True, "test_size": 0.2, "random_state": 42})
+        if task_type == "classification":
+            algorithm_name = "LogisticRegression (Multinomial)"
+            train_method = "L-BFGS (sklearn.linear_model.LogisticRegression)"
+            hyperparams = json.dumps({"max_iter": 1000, "test_size": 0.2, "random_state": 42, "stratify": True})
+        else:
+            algorithm_name = "LinearRegression (OLS)"
+            train_method = "Ordinary Least Squares (sklearn.linear_model.LinearRegression)"
+            hyperparams = json.dumps({"fit_intercept": True, "test_size": 0.2, "random_state": 42})
 
         if existing_model:
             model_id = existing_model["id_модели"]
             cur.execute(
-                'UPDATE "МОДЕЛЬ" SET "путь_файла_модели" = ?, "активна" = 1, '
-                '"дата_обучения" = datetime("now") WHERE "id_модели" = ?',
-                (model_rel_path, model_id),
+                'UPDATE "МОДЕЛЬ" SET "путь_файла_модели" = ?, "алгоритм" = ?, "метод_обучения" = ?, '
+                '"гиперпараметры_json" = ?, "активна" = 1, "дата_обучения" = datetime("now") WHERE "id_модели" = ?',
+                (model_rel_path, algorithm_name, train_method, hyperparams, model_id),
             )
             cur.execute('DELETE FROM "ОЦЕНКА_МОДЕЛИ" WHERE "id_модели" = ?', (model_id,))
             cur.execute('DELETE FROM "ПРИЗНАКИ_МОДЕЛИ" WHERE "id_модели" = ?', (model_id,))
@@ -337,8 +391,8 @@ def _save_model_to_db(
                 (
                     task_id,
                     config["iteration_code"],
-                    "LinearRegression (OLS)",
-                    "Ordinary Least Squares (sklearn.linear_model.LinearRegression)",
+                    algorithm_name,
+                    train_method,
                     hyperparams,
                     0.8,
                     0.0,
@@ -388,20 +442,31 @@ def _save_model_to_db(
                 'SELECT "id_значения_справочника", "id_признака", "код_значения" FROM "ЗНАЧЕНИЕ_КАТЕГОРИИ"'
             )
         }
-        reg = pipeline.named_steps["regression"]
+        est = pipeline.named_steps["estimator"]
         pre = pipeline.named_steps["preprocessing"]
-        coefs = reg.coef_
-        bias = float(reg.intercept_)
+
+        if est.coef_.ndim == 2:
+            # Для многоклассовой логистической регрессии:
+            # коэффициент_веса = вес для старшего класса (уровень 5),
+            # важность_признака = среднее |w| по всем классам.
+            coefs = est.coef_[-1]
+            importances = np.mean(np.abs(est.coef_), axis=0)
+            bias = float(est.intercept_[-1])
+        else:
+            coefs = est.coef_
+            importances = np.abs(est.coef_)
+            bias = float(est.intercept_)
 
         idx = 0
         for col in numeric:
             w = float(coefs[idx])
+            imp = float(importances[idx])
             idx += 1
             cur.execute(
                 'INSERT INTO "ВЕСА_И_ВАЖНОСТЬ_ПРИЗНАКОВ" '
                 '("id_модели", "id_признака", "id_значения_справочника", "коэффициент_веса", "свободный_член_bias", "важность_признака") '
                 'VALUES (?, ?, ?, ?, ?, ?)',
-                (model_id, feat_map[col], None, w, bias, abs(w)),
+                (model_id, feat_map[col], None, w, bias, imp),
             )
 
         ohe = pre.named_transformers_["categorical"].named_steps["encoder"]
@@ -409,13 +474,14 @@ def _save_model_to_db(
             fid = feat_map[col]
             for cat_code in cats:
                 w = float(coefs[idx])
+                imp = float(importances[idx])
                 idx += 1
                 cat_id = cat_val_map.get((fid, str(cat_code)))
                 cur.execute(
                     'INSERT INTO "ВЕСА_И_ВАЖНОСТЬ_ПРИЗНАКОВ" '
                     '("id_модели", "id_признака", "id_значения_справочника", "коэффициент_веса", "свободный_член_bias", "важность_признака") '
                     'VALUES (?, ?, ?, ?, ?, ?)',
-                    (model_id, fid, cat_id, w, bias, abs(w)),
+                    (model_id, fid, cat_id, w, bias, imp),
                 )
 
         conn.commit()
@@ -482,7 +548,8 @@ def interpret_prediction(project_code: str, value: float) -> Dict[str, str]:
             "css": css,
             "note": note + " Модель носит учебный характер и не заменяет медицинскую диагностику.",
         }
-    else:
+
+    if project_code == "VN":
         if value < 1.0:
             level = "Ниже официального уровня бедности (< 1.0)"
             css = "level-severe"
@@ -509,11 +576,28 @@ def interpret_prediction(project_code: str, value: float) -> Dict[str, str]:
             "note": note,
         }
 
+    # Классификация DMDEDUC2 (1–5)
+    cls_int = int(round(value))
+    edu_notes = {
+        1: ("Уровень 1 · Ниже 9 класса", "level-severe", "Модель отнесла профиль к категории начального / неполного основного образования (менее 9 классов)."),
+        2: ("Уровень 2 · 9–11 классы (без диплома)", "level-moderate", "Модель отнесла профиль к категории неполного среднего образования (9–11 классы без аттестата)."),
+        3: ("Уровень 3 · Средняя школа / GED", "level-mild", "Модель отнесла профиль к категории законченного среднего общего образования (школа / GED)."),
+        4: ("Уровень 4 · Неполное высшее / колледж (Associate)", "level-low", "Модель отнесла профиль к категории среднего профессионального или неполного высшего образования."),
+        5: ("Уровень 5 · Высшее образование (бакалавриат и выше)", "level-low", "Модель отнесла профиль к категории высшего образования (степень бакалавра и выше)."),
+    }
+    level, css, note = edu_notes.get(cls_int, (f"Уровень {cls_int}", "level-mild", ""))
+    return {
+        "level": level,
+        "css": css,
+        "note": note,
+    }
+
 
 def predict_from_form(project_code: str, form_data: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
-    """Валидирует ответы теста, выполняет прогноз линейной регрессии и возвращает результат."""
+    """Валидирует ответы теста, выполняет прогноз и возвращает результат."""
     bundle = get_project_bundle(project_code)
     config = bundle["config"]
+    task_type = config["task_type"]
     errors: List[str] = []
     cleaned: Dict[str, Any] = {}
 
@@ -548,6 +632,43 @@ def predict_from_form(project_code: str, form_data: Dict[str, Any]) -> Tuple[Dic
 
     X_row = pd.DataFrame([cleaned], columns=bundle["feature_columns"])
     t0 = time.perf_counter()
+
+    if task_type == "classification":
+        pred_cls = int(bundle["pipeline"].predict(X_row)[0])
+        proba_arr = bundle["pipeline"].predict_proba(X_row)[0]
+        classes = [int(c) for c in bundle["pipeline"].named_steps["estimator"].classes_]
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+        cat_labels = {
+            str(code): label
+            for code, label, _ in FEATURE_META.get(config["target"], {}).get("categories", [])
+        }
+        probabilities = {str(c): round(float(p), 4) for c, p in zip(classes, proba_arr)}
+        class_probs = [
+            {
+                "code": c,
+                "label": cat_labels.get(str(c), f"Уровень {c}"),
+                "prob": float(p),
+                "pct": round(float(p) * 100, 1),
+                "is_top": (c == pred_cls),
+            }
+            for c, p in zip(classes, proba_arr)
+        ]
+
+        result = {
+            "model_id": bundle["model_id"],
+            "task_type": "classification",
+            "raw_prediction": pred_cls,
+            "prediction": pred_cls,
+            "predicted_label": cat_labels.get(str(pred_cls), f"Уровень {pred_cls}"),
+            "probabilities": probabilities,
+            "class_probs": class_probs,
+            "elapsed_ms": round(elapsed_ms, 3),
+            "interpretation": interpret_prediction(project_code, pred_cls),
+            "cleaned_inputs": cleaned,
+        }
+        return result, []
+
     raw_pred = float(bundle["pipeline"].predict(X_row)[0])
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -556,8 +677,10 @@ def predict_from_form(project_code: str, form_data: Dict[str, Any]) -> Tuple[Dic
 
     result = {
         "model_id": bundle["model_id"],
+        "task_type": "regression",
         "raw_prediction": round(raw_pred, 3),
         "prediction": round(clipped_pred, 2),
+        "probabilities": None,
         "elapsed_ms": round(elapsed_ms, 3),
         "interpretation": interpret_prediction(project_code, clipped_pred),
         "cleaned_inputs": cleaned,

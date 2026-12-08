@@ -84,9 +84,12 @@ def ensure_initialized():
     if not all(file_path.exists() for file_path in REQUIRED_OUTPUT_FILES):
         run_data_pipeline(force_plots=False)
 
-    if not DB_PATH.exists():
-        seed_reference_data(load_observations=True)
-        for code in PROJECTS:
+    # seed_reference_data идемпотентен: создаст БД при отсутствии или дозаполнит новые задачи/метрики
+    seed_reference_data(load_observations=not DB_PATH.exists())
+    for code, cfg in PROJECTS.items():
+        ext = "logistic_regression" if cfg["task_type"] == "classification" else "linear_regression"
+        model_file = DB_PATH.parent.parent / "models" / f"{code}_{ext}.joblib"
+        if not model_file.exists():
             build_and_save_model(code)
 
     _INITIALIZED = True
@@ -139,13 +142,21 @@ def admin_required(view):
     return wrapped
 
 
-def create_histogram(series, title):
+def create_histogram(series, title, is_categorical: bool = False):
     fig, ax = plt.subplots(figsize=(8.4, 4.2))
     fig.patch.set_facecolor("#0f1c38")
     ax.set_facecolor("#0b152c")
-    ax.hist(series.dropna(), bins=25, color="#38bdf8", edgecolor="#0f1c38", alpha=0.88)
+
+    if is_categorical:
+        counts = series.dropna().astype(int).value_counts().sort_index()
+        bars = ax.bar([f"Уровень {k}" for k in counts.index], counts.values, color="#38bdf8", edgecolor="#0f1c38", alpha=0.88, width=0.55)
+        ax.bar_label(bars, padding=3, color="#cbd5e1", fontsize=9)
+        ax.set_xlabel("Категория уровня образования (DMDEDUC2)", color="#cbd5e1", fontsize=10)
+    else:
+        ax.hist(series.dropna(), bins=25, color="#38bdf8", edgecolor="#0f1c38", alpha=0.88)
+        ax.set_xlabel("Значение целевого признака", color="#cbd5e1", fontsize=10)
+
     ax.set_title(title, color="#f1f5f9", fontsize=12, fontweight="bold", pad=12)
-    ax.set_xlabel("Значение целевого признака", color="#cbd5e1", fontsize=10)
     ax.set_ylabel("Количество наблюдений", color="#cbd5e1", fontsize=10)
     ax.tick_params(colors="#94a3b8")
     for spine in ax.spines.values():
@@ -355,6 +366,7 @@ def project_test(project_code):
                 input_data=result["cleaned_inputs"],
                 prediction=result["prediction"],
                 elapsed_ms=result["elapsed_ms"],
+                probabilities=result.get("probabilities"),
             )
             result["log_id"] = log_id
             prediction_result = result
@@ -366,6 +378,7 @@ def project_test(project_code):
         subtitle=config["subtitle"],
         target=config["target"],
         target_name=config["target_name"],
+        task_type=config["task_type"],
         project_code=project_code,
         sections=SECTIONS,
         questions=questions,
@@ -399,7 +412,11 @@ def project_section(project_code, section):
 
     chart = None
     if section == "iad":
-        chart = create_histogram(data[target], f"Распределение целевого признака: {target}")
+        chart = create_histogram(
+            data[target],
+            f"Распределение целевого признака: {target}",
+            is_categorical=(config["task_type"] == "classification"),
+        )
 
     top_weights = get_top_weights(bundle["model_id"], limit=12) if section in ("model", "interpretation") else []
 
@@ -419,6 +436,7 @@ def project_section(project_code, section):
         top_weights=top_weights,
         target_mean=metrics["target_mean"],
         target_median=metrics["target_median"],
+        task_type=config["task_type"]
     )
 
 
