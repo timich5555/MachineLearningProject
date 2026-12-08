@@ -43,6 +43,15 @@ from ml_service import (
     predict_from_form,
 )
 
+from pipeline import (
+    DATASET_FILE,
+    DICTIONARY_FILE,
+    MERGED_RAW_FILE,
+    PHQ9_SCORED_FILE,
+    SUMMARY_FILE,
+    run_data_pipeline,
+)
+
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
 
@@ -57,15 +66,29 @@ SECTIONS = {
 _INITIALIZED = False
 
 
+REQUIRED_OUTPUT_FILES = (
+    DICTIONARY_FILE,
+    SUMMARY_FILE,
+    MERGED_RAW_FILE,
+    DATASET_FILE,
+    PHQ9_SCORED_FILE,
+)
+
+
 def ensure_initialized():
-    """Инициализирует БД и обучает модели при первом запуске, если БД отсутствует."""
+    """Запускает пайплайн данных при отсутствии выходных файлов, инициализирует БД и обучает модели."""
     global _INITIALIZED
     if _INITIALIZED:
         return
+
+    if not all(file_path.exists() for file_path in REQUIRED_OUTPUT_FILES):
+        run_data_pipeline(force_plots=False)
+
     if not DB_PATH.exists():
         seed_reference_data(load_observations=True)
         for code in PROJECTS:
             build_and_save_model(code)
+
     _INITIALIZED = True
 
 
