@@ -10,3 +10,5 @@ __pycache__/
 *.py[cod]
 /dummyPy.py
 /check_xpt.py
+/output/
+/models/

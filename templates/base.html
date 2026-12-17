@@ -10,16 +10,20 @@
     <header class="topbar">
         <a class="topbar-brand" href="{{ url_for('home') }}">
             <span class="brand-dot"></span>
-            NHANES ML — Линейная регрессия
+            NHANES ML — Регрессия и классификация
         </a>
         <nav class="topbar-nav">
             <a href="{{ url_for('home') }}">Главная</a>
             <a href="{{ url_for('project_test', project_code='GT') }}">Тест PHQ-9</a>
             <a href="{{ url_for('project_test', project_code='VN') }}">Тест INDFMPIR</a>
+            <a href="{{ url_for('project_test', project_code='EDU') }}">Тест DMDEDUC2</a>
             {% if current_user %}
                 <a href="{{ url_for('history') }}">История прогнозов</a>
                 {% if current_user.role_code == 'admin' %}
                     <a href="{{ url_for('admin_panel') }}">Админ-панель</a>
+                {% endif %}
+                {% if current_user.is_superadmin %}
+                    <a href="{{ url_for('admin_train') }}">Обучение модели</a>
                 {% endif %}
                 <span class="user-badge">
                     {{ current_user.login }} ({% if current_user.is_superadmin %}Главный админ{% else %}{{ current_user.role_name }}{% endif %})

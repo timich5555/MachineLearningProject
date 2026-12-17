@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Главная — Линейная регрессия NHANES{% endblock %}
+{% block title %}Главная — Модели машинного обучения NHANES{% endblock %}
 {% block main_class %}full-bleed{% endblock %}
 {% block content %}
 <div class="home-split">
@@ -39,6 +39,26 @@
             <div class="split-actions">
                 <a class="btn btn-cyan btn-lg" href="{{ url_for('project_test', project_code='VN') }}">Перейти к тесту INDFMPIR</a>
                 <a class="btn btn-secondary btn-lg" href="{{ url_for('project_home', project_code='VN') }}">Анализ и модель</a>
+            </div>
+        </div>
+    </section>
+
+    <section class="split-panel split-panel-edu">
+        <div class="split-glow"></div>
+        <div class="split-inner split-inner-wide">
+            <span class="split-eyebrow">Задача №3 · Классификация (EDU)</span>
+            <h1 class="split-title">Предсказание уровня образования DMDEDUC2</h1>
+            <p class="split-desc">
+                Определение категории уровня образования участника (по шкале NHANES от 1 до 5) на основе социально-демографических, финансовых и поведенческих признаков.
+            </p>
+            <div class="split-pills">
+                <span class="pill">16 факторов</span>
+                <span class="pill">Классы 1 – 5</span>
+                <span class="pill">Логистическая регрессия</span>
+            </div>
+            <div class="split-actions">
+                <a class="btn btn-violet btn-lg" href="{{ url_for('project_test', project_code='EDU') }}">Перейти к тесту DMDEDUC2</a>
+                <a class="btn btn-secondary btn-lg" href="{{ url_for('project_home', project_code='EDU') }}">Анализ и модель</a>
             </div>
         </div>
     </section>

@@ -1,0 +1,308 @@
+{% extends "base.html" %}
+{% block title %}Обучение модели — Главный администратор{% endblock %}
+{% block content %}
+<div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px;">
+        <div>
+            <h1 style="margin:0 0 6px;">Обучение модели по заданным параметрам</h1>
+            <p style="margin:0; color:#94a3b8;">Доступно только главному администратору. Тип задачи и алгоритм определяются автоматически по выбранному целевому признаку.</p>
+        </div>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('admin_panel') }}">← К админ-панели</a>
+    </div>
+
+    <form method="post" id="custom-train-form">
+        <div class="train-grid">
+            <div class="form-group">
+                <label for="project_code">Целевой признак (задача)</label>
+                <select class="form-control" id="project_code" name="project_code">
+                    {% for code, info in project_meta.items() %}
+                        <option value="{{ code }}" {% if form_state.project_code == code %}selected{% endif %}>
+                            {{ info.target }} — {{ info.title }} ({% if info.task_type == 'classification' %}Классификация{% else %}Регрессия{% endif %})
+                        </option>
+                    {% endfor %}
+                </select>
+                <small id="auto-algo-hint" style="color:#38bdf8; font-size:0.84rem; display:block; margin-top:6px;"></small>
+            </div>
+
+            <div class="form-group">
+                <label for="scaler">Масштабирование числовых признаков</label>
+                <select class="form-control" id="scaler" name="scaler">
+                    {% for s_key, s_info in scalers %}
+                        <option value="{{ s_key }}" {% if form_state.scaler == s_key %}selected{% endif %}>{{ s_info[1] }}</option>
+                    {% endfor %}
+                </select>
+                <small id="scaler-hint" style="color:#94a3b8; font-size:0.82rem; display:block; margin-top:4px;"></small>
+            </div>
+
+            <div class="form-group">
+                <label for="test_size">Доля тестовой выборки</label>
+                <select class="form-control" id="test_size" name="test_size">
+                    {% for ts, lbl in [('0.1', '10% тест / 90% обучение'), ('0.15', '15% тест / 85% обучение'), ('0.2', '20% тест / 80% обучение'), ('0.25', '25% тест / 75% обучение'), ('0.3', '30% тест / 70% обучение'), ('0.35', '35% тест / 65% обучение'), ('0.4', '40% тест / 60% обучение')] %}
+                        <option value="{{ ts }}" {% if form_state.test_size == ts %}selected{% endif %}>{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="random_state">Зерно генератора (random_state)</label>
+                <input class="form-control" id="random_state" name="random_state" type="number" value="{{ form_state.random_state }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="target_threshold" id="primary-thr-label">Максимально допустимое отклонение (MAE)</label>
+                <input
+                    class="form-control"
+                    id="target_threshold"
+                    name="target_threshold"
+                    type="number"
+                    step="0.01"
+                    placeholder="Например: 3.30"
+                    value="{{ form_state.target_threshold }}"
+                >
+                <small id="primary-thr-hint" style="color:#94a3b8; font-size:0.82rem;">Опционально: порог для проверки качества модели.</small>
+            </div>
+
+            <div class="form-group">
+                <label for="secondary_threshold" id="secondary-thr-label">Минимальный R² (опционально)</label>
+                <input
+                    class="form-control"
+                    id="secondary_threshold"
+                    name="secondary_threshold"
+                    type="number"
+                    step="0.01"
+                    placeholder="Например: 0.15"
+                    value="{{ form_state.secondary_threshold }}"
+                >
+            </div>
+        </div>
+
+        <div class="hyperparams-panel">
+            <h3 style="margin:0 0 12px; color:#bae6fd;">Гиперпараметры модели</h3>
+
+            <div id="hp-regression" class="train-grid">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label style="display:inline-flex; align-items:center; gap:10px; cursor:pointer; color:#e2e8f0;">
+                        <input type="checkbox" name="fit_intercept" {% if form_state.fit_intercept %}checked{% endif %} style="width:18px; height:18px; accent-color:#38bdf8;">
+                        <span>Оценивать свободный член (<code>fit_intercept</code>)</span>
+                    </label>
+                    <small style="color:#94a3b8; display:block; margin-top:4px;">Если снято, регрессионная прямая проходит через начало координат.</small>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label style="display:inline-flex; align-items:center; gap:10px; cursor:pointer; color:#e2e8f0;">
+                        <input type="checkbox" name="positive" {% if form_state.positive %}checked{% endif %} style="width:18px; height:18px; accent-color:#38bdf8;">
+                        <span>Только неотрицательные веса (<code>positive</code>)</span>
+                    </label>
+                    <small style="color:#94a3b8; display:block; margin-top:4px;">Ограничивает все коэффициенты регрессии значениями ≥ 0.</small>
+                </div>
+            </div>
+
+            <div id="hp-classification" class="train-grid hidden">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="hp_C">Параметр регуляризации <code>C</code></label>
+                    <input class="form-control" id="hp_C" name="C" type="number" step="0.1" min="0.01" max="100" value="{{ form_state.C }}">
+                    <small style="color:#94a3b8; font-size:0.8rem;">Меньше C — сильнее L2-регуляризация (по умолчанию 1.0).</small>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="hp_max_iter">Макс. число итераций (<code>max_iter</code>)</label>
+                    <input class="form-control" id="hp_max_iter" name="max_iter" type="number" step="100" min="100" max="5000" value="{{ form_state.max_iter }}">
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="hp_class_weight">Балансировка классов (<code>class_weight</code>)</label>
+                    <select class="form-control" id="hp_class_weight" name="class_weight">
+                        <option value="none" {% if form_state.class_weight != 'balanced' %}selected{% endif %}>Нет (None — равные веса)</option>
+                        <option value="balanced" {% if form_state.class_weight == 'balanced' %}selected{% endif %}>Сбалансированная (balanced)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-group" style="margin-top:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <label style="margin:0;">Признаки для обучения</label>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-select-all">Выбрать все</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-all">Снять все</button>
+                </div>
+            </div>
+            <div id="features-checkbox-grid" class="features-check-grid"></div>
+        </div>
+
+        <div class="form-group" style="margin-top:14px;">
+            <label style="display:inline-flex; align-items:center; gap:10px; cursor:pointer; color:#e2e8f0;">
+                <input type="checkbox" name="activate" {% if form_state.activate %}checked{% endif %} style="width:18px; height:18px; accent-color:#38bdf8;">
+                <span>Сразу активировать обученную модель для сайта (использовать по умолчанию в тестах и графиках)</span>
+            </label>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-lg">Запустить обучение модели</button>
+    </form>
+</div>
+
+{% if train_result %}
+<div class="card">
+    <h2 style="margin-top:0;">Результат обучения: <span class="code-tag">{{ train_result.iteration_code }}</span></h2>
+    <p style="color:#cbd5e1;">
+        Конфигурация: <strong>{{ train_result.algorithm_name }}</strong> ·
+        Масштабирование: <strong>{{ train_result.scaler_label }}</strong> ·
+        Время обучения: <strong>{{ train_result.total_ms }} мс</strong> ·
+        Статус порога:
+        {% if train_result.met_goal %}
+            <span class="role-badge" style="background:rgba(22,163,74,0.25); color:#86efac; border:1px solid rgba(34,197,94,0.45);">Порог достигнут</span>
+        {% else %}
+            <span class="role-badge" style="background:rgba(217,119,6,0.25); color:#fde68a; border:1px solid rgba(245,158,11,0.45);">Порог не достигнут</span>
+        {% endif %}
+    </p>
+
+    <div class="metrics-row">
+        {% if train_result.task_type == 'classification' %}
+            <div class="metric-box"><div class="metric-label">Test Accuracy</div><div class="metric-value">{{ "%.4f"|format(train_result.metrics.test.ACCURACY) }}</div></div>
+            <div class="metric-box"><div class="metric-label">Test F1 (macro)</div><div class="metric-value">{{ "%.4f"|format(train_result.metrics.test.F1_MACRO) }}</div></div>
+            <div class="metric-box"><div class="metric-label">Test Precision</div><div class="metric-value">{{ "%.4f"|format(train_result.metrics.test.PRECISION_MACRO) }}</div></div>
+            <div class="metric-box"><div class="metric-label">Test Recall</div><div class="metric-value">{{ "%.4f"|format(train_result.metrics.test.RECALL_MACRO) }}</div></div>
+        {% else %}
+            <div class="metric-box"><div class="metric-label">Test MAE</div><div class="metric-value">{{ "%.4f"|format(train_result.metrics.test.MAE) }}</div></div>
+            <div class="metric-box"><div class="metric-label">Test RMSE</div><div class="metric-value">{{ "%.4f"|format(train_result.metrics.test.RMSE) }}</div></div>
+            <div class="metric-box"><div class="metric-label">Test R²</div><div class="metric-value">{{ "%.4f"|format(train_result.metrics.test.R2) }}</div></div>
+            <div class="metric-box"><div class="metric-label">95% ДИ (±)</div><div class="metric-value">±{{ "%.3f"|format(train_result.metrics.ci95_half_width) }}</div></div>
+        {% endif %}
+    </div>
+
+    <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('project_section', project_code=train_result.project_code, section='model', model_id=train_result.model_id) }}">
+            Открыть описание модели
+        </a>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('project_section', project_code=train_result.project_code, section='evaluation', model_id=train_result.model_id) }}">
+            Оценка и метрики
+        </a>
+    </div>
+</div>
+{% endif %}
+
+<div class="card">
+    <h2 style="margin-top:0;">Журнал обученных моделей (таблица <code>МОДЕЛЬ</code>)</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Задача / таргет</th>
+                    <th>Код итерации</th>
+                    <th>Алгоритм</th>
+                    <th>Выборка / Скейлер</th>
+                    <th>Метрики (Test)</th>
+                    <th>Дата (UTC)</th>
+                    <th>Статус / действие</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in all_models %}
+                <tr>
+                    <td>{{ m.id }}</td>
+                    <td><strong>{{ m.project_code }}</strong> <span class="code-tag">{{ m.target }}</span></td>
+                    <td><code>{{ m.iteration_code }}</code></td>
+                    <td>{{ m.algorithm }}</td>
+                    <td>{{ m.split_label }} · <code>{{ m.scaler }}</code></td>
+                    <td>
+                        {% if m.test_metrics.get('ACCURACY') is not none %}
+                            Acc: <strong>{{ "%.3f"|format(m.test_metrics['ACCURACY']) }}</strong>,
+                            F1: {{ "%.3f"|format(m.test_metrics.get('F1_MACRO', 0)) }}
+                        {% else %}
+                            MAE: <strong>{{ "%.3f"|format(m.test_metrics.get('MAE', 0)) }}</strong>,
+                            R²: {{ "%.3f"|format(m.test_metrics.get('R2', 0)) }}
+                        {% endif %}
+                    </td>
+                    <td>{{ m.trained_at }}</td>
+                    <td>
+                        {% if m.active %}
+                            <span class="role-badge" style="background:rgba(22,163,74,0.25); color:#86efac; border:1px solid rgba(34,197,94,0.45);">Активна</span>
+                        {% else %}
+                            <form method="post" action="{{ url_for('admin_activate_model', model_id=m.id) }}" style="display:inline;">
+                                <button class="btn btn-secondary btn-sm" type="submit">Сделать активной</button>
+                            </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+(function() {
+    const PROJECT_META = {{ project_meta | tojson }};
+    const INITIAL_FEATURES = new Set({{ form_state.selected_features | tojson }});
+    const INITIAL_PROJECT = {{ form_state.project_code | tojson }};
+
+    const projSel = document.getElementById("project_code");
+    const scalerSel = document.getElementById("scaler");
+    const scalerHint = document.getElementById("scaler-hint");
+    const autoAlgoHint = document.getElementById("auto-algo-hint");
+    const hpReg = document.getElementById("hp-regression");
+    const hpClf = document.getElementById("hp-classification");
+    const featGrid = document.getElementById("features-checkbox-grid");
+    const pLabel = document.getElementById("primary-thr-label");
+    const pHint = document.getElementById("primary-thr-hint");
+    const pInput = document.getElementById("target_threshold");
+    const sLabel = document.getElementById("secondary-thr-label");
+    const sInput = document.getElementById("secondary_threshold");
+
+    function renderForProject(code, isInit) {
+        const meta = PROJECT_META[code];
+        if (!meta) return;
+
+        autoAlgoHint.textContent = "Алгоритм определяется автоматически: " + meta.auto_algorithm;
+
+        if (!isInit) {
+            scalerSel.value = meta.default_scaler;
+        }
+
+        if (meta.task_type === "classification") {
+            hpReg.classList.add("hidden");
+            hpClf.classList.remove("hidden");
+            scalerHint.textContent = "Для логистической регрессии рекомендуется MinMaxScaler [0, 1] или RobustScaler.";
+            pLabel.textContent = "Минимально необходимая точность (Accuracy, 0–1)";
+            pInput.placeholder = "Например: 0.45";
+            pHint.textContent = "Например, 0.45 означает не менее 45% верных ответов на тесте.";
+            sLabel.textContent = "Минимальный F1 macro (опционально, 0–1)";
+            sInput.placeholder = "Например: 0.25";
+        } else {
+            hpClf.classList.add("hidden");
+            hpReg.classList.remove("hidden");
+            scalerHint.textContent = "Для линейной регрессии рекомендуется StandardScaler (Z-стандартизация).";
+            pLabel.textContent = "Максимально допустимое отклонение (MAE)";
+            pInput.placeholder = code === "GT" ? "Например: 3.30" : "Например: 1.00";
+            pHint.textContent = "Чем меньше MAE, тем точнее модель (в единицах целевого признака).";
+            sLabel.textContent = "Минимальный R² (опционально)";
+            sInput.placeholder = code === "GT" ? "Например: 0.16" : "Например: 0.47";
+        }
+
+        featGrid.innerHTML = "";
+        meta.features.forEach(f => {
+            const lbl = document.createElement("label");
+            lbl.className = "feat-check-item";
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.name = "features";
+            cb.value = f.code;
+            cb.checked = (!isInit || code !== INITIAL_PROJECT) ? true : INITIAL_FEATURES.has(f.code);
+            const span = document.createElement("span");
+            span.innerHTML = `${f.name} <span class="code-tag">${f.code}</span>`;
+            lbl.appendChild(cb);
+            lbl.appendChild(span);
+            featGrid.appendChild(lbl);
+        });
+    }
+
+    projSel.addEventListener("change", () => renderForProject(projSel.value, false));
+    document.getElementById("btn-select-all").addEventListener("click", () => {
+        featGrid.querySelectorAll('input[type="checkbox"]').forEach(c => c.checked = true);
+    });
+    document.getElementById("btn-clear-all").addEventListener("click", () => {
+        featGrid.querySelectorAll('input[type="checkbox"]').forEach(c => c.checked = false);
+    });
+
+    renderForProject(projSel.value, true);
+})();
+</script>
+{% endblock %}

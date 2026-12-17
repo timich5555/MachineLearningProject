@@ -2,7 +2,12 @@
 {% block title %}Админ-панель{% endblock %}
 {% block content %}
 <div class="card">
-    <h1>Админ-панель</h1>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:10px;">
+        <h1 style="margin:0;">Админ-панель</h1>
+        {% if current_user.is_superadmin %}
+            <a class="btn btn-primary" href="{{ url_for('admin_train') }}">Обучить модель по параметрам</a>
+        {% endif %}
+    </div>
     <p style="color:#cbd5e1;">
         Зарегистрировано аккаунтов: <strong style="color:#38bdf8;">{{ users|length }}</strong>.
         {% if current_user.is_superadmin %}
